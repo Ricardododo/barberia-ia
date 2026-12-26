@@ -1,0 +1,107 @@
+# Barbería Norte — Sistema de reservas con asistente de IA
+
+**Sistema de reservas automatizado con asistente de IA por chat y voz.**
+
+Barbería ficticia donde el cliente reserva, cambia o cancela citas por
+formulario web, chat con IA, WhatsApp, voz desde el navegador o llamada
+telefónica atendida por IA. Todas las entradas usan la misma agenda y la
+misma lógica de negocio (`app/booking/service.py`).
+
+## Stack
+
+- **FastAPI + Pydantic** — API
+- **SQLAlchemy 2 + Alembic** — ORM y migraciones
+- **PostgreSQL 18** (Docker en local) — base de datos
+- **Jinja2 + HTMX + Tailwind** — plantillas (fases siguientes)
+- **SDK de Anthropic** (tool use) — chat (fase 4)
+- **Vapi** — voz y teléfono (fases 6 y 7), **WhatsApp Cloud API** — fase 5
+- **pytest + Ruff** — pruebas y lint
+
+## Requisitos
+
+- Python 3.14+
+- Docker con `docker compose`
+
+## Puesta en marcha
+
+```bash
+# 1. Base de datos
+docker compose up -d db
+
+# 2. Entorno e instalación
+python -m venv .venv
+.venv\Scripts\activate        # en Linux/macOS: source .venv/bin/activate
+pip install -e ".[dev]"
+
+# 3. Migraciones y datos de ejemplo
+alembic upgrade head
+python -m app.seed
+
+# 4. Servidor
+uvicorn app.main:app --reload
+```
+
+La API responde en <http://127.0.0.1:8000/health>.
+
+## Pruebas y calidad
+
+```bash
+ruff check .
+ruff format --check .
+pytest
+```
+
+Las pruebas usan una base de datos PostgreSQL real (`barberia_test`), que
+pytest crea y migra sola, porque la restricción "sin dobles reservas" es una
+feature de PostgreSQL.
+
+## Configuración
+
+Copia `.env.example` a `.env` y ajusta si hace falta:
+
+| Variable | Descripción |
+|---|---|
+| `DATABASE_URL` | Base de datos principal |
+| `TEST_DATABASE_URL` | Base de datos de pruebas |
+| `TIMEZONE_NAME` | Zona horaria del negocio (por defecto `Europe/Madrid`) |
+| `SLOT_MINUTES` | Granularidad inicial de huecos (luego la ajusta el Dueño) |
+
+Se guarda siempre en **UTC** y se muestra en `Europe/Madrid`; el cálculo de
+huecos comprueba los cambios de hora (salto de primavera y de otoño).
+
+## Estructura
+
+```
+app/
+  main.py            # API mínima (fase 1)
+  core/              # configuración, base de datos, utilidades de hora
+  booking/           # modelos, disponibilidad, repositorio, servicio
+  catalog/           # servicios, barberos, horarios, bloqueos
+  seed.py            # datos de ejemplo idempotentes
+migrations/          # Alembic (primera migración + restricción de exclusión)
+tests/               # disponibilidad, solapamiento, concurrencia, DST, seed
+docker-compose.yml
+```
+
+## Fases
+
+- [x] **1. Base:** esqueleto, docker-compose, modelos, primera migración,
+      datos de ejemplo y cálculo de huecos.
+- [ ] 2. Reserva web
+- [ ] 3. Panel admin
+- [ ] 4. Chat con IA
+- [ ] 5. WhatsApp
+- [ ] 6. Voz en navegador
+- [ ] 7. Teléfono
+- [ ] 8. Pulido (recordatorios, métricas, despliegue)
+
+## Reglas clave
+
+1. **Sin dobles reservas:** restricción de exclusión en PostgreSQL
+   (`btree_gist` + `tstzrange`) por barbero, solo para citas no canceladas,
+   con test de concurrencia.
+2. **La IA no inventa datos:** disponibilidad, precios y citas salen siempre
+   de herramientas.
+3. **Confirmación e identificación** antes de crear, cambiar o cancelar.
+4. **Transparencia:** chat y llamada avisan de que es una IA.
+5. Solo datos ficticios en la demo.
