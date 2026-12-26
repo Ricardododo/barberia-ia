@@ -1,0 +1,11 @@
+/* Estilos propios mínimos: Tailwind se carga desde el CDN en desarrollo. */
+
+/* Indicador de carga de peticiones htmx. */
+.htmx-indicator {
+  opacity: 0;
+  transition: opacity 200ms ease-in;
+}
+.htmx-request .htmx-indicator,
+.htmx-request.htmx-indicator {
+  opacity: 1;
+}
