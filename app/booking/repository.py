@@ -137,6 +137,35 @@ def list_staff_for_service(session: Session, service_id: int) -> list[Staff]:
     return list(session.scalars(query))
 
 
+def get_appointments_range(
+    session: Session,
+    date_from: date,
+    date_to: date,
+    *,
+    staff_id: int | None = None,
+    include_cancelled: bool = True,
+) -> list[Appointment]:
+    """Citas que tocan el rango, ordenadas por inicio (la agenda del panel)."""
+    range_start, range_end = _range_bounds(date_from, date_to)
+    query = select(Appointment).where(
+        Appointment.starts_at < range_end,
+        Appointment.ends_at > range_start,
+    )
+    if staff_id is not None:
+        query = query.where(Appointment.staff_id == staff_id)
+    if not include_cancelled:
+        query = query.where(Appointment.status != "cancelled")
+    query = query.order_by(Appointment.starts_at)
+    return list(session.scalars(query))
+
+
+def list_staff(session: Session, *, only_active: bool = True) -> list[Staff]:
+    query = select(Staff).order_by(Staff.name)
+    if only_active:
+        query = query.where(Staff.is_active.is_(True))
+    return list(session.scalars(query))
+
+
 def get_slot_minutes(session: Session) -> int:
     """Granularidad de huecos: la gestiona el Dueño; si no hay fila, el inicial."""
     settings_row = session.get(ShopSettings, 1)
