@@ -57,6 +57,17 @@ La API responde en <http://127.0.0.1:8000/health> y la web de reservas en
 | `POST /cita/<código>/cambiar` | Cambia de hueco tras verificar |
 | `POST /cita/<código>/cancelar` | Cancela y libera el hueco |
 
+### Rutas del panel admin (fase 3, requieren login)
+
+| Ruta | Qué hace |
+|---|---|
+| `GET/POST /admin/login` | Usuario y contraseña (cookie de sesión firmada, 8 h) |
+| `POST /admin/logout` | Cierra la sesión |
+| `GET /admin/agenda?fecha=&barbero=` | Agenda de día por barbero: citas, bloqueos y horas libres |
+| `GET/POST /admin/servicios` | Lista y crea servicios (nombre, duración, precio) |
+| `POST /admin/servicios/<id>` | Editar servicio |
+| `POST /admin/servicios/<id>/toggle` | Activar / desactivar |
+
 ## Pruebas y calidad
 
 ```bash
@@ -79,6 +90,8 @@ Copia `.env.example` a `.env` y ajusta si hace falta:
 | `TEST_DATABASE_URL` | Base de datos de pruebas |
 | `TIMEZONE_NAME` | Zona horaria del negocio (por defecto `Europe/Madrid`) |
 | `SLOT_MINUTES` | Granularidad inicial de huecos (luego la ajusta el Dueño) |
+| `ADMIN_USER` / `ADMIN_PASSWORD` | Acceso al panel `/admin` (si la contraseña está vacía, no deja entrar) |
+| `SESSION_SECRET` | Secreto de la cookie de sesión del panel (8 h) |
 
 Se guarda siempre en **UTC** y se muestra en `Europe/Madrid`; el cálculo de
 huecos comprueba los cambios de hora (salto de primavera y de otoño).
@@ -107,6 +120,8 @@ docker-compose.yml
       datos de ejemplo y cálculo de huecos.
 - [x] **2. Reserva web:** reservar, cambiar y cancelar con Jinja2, HTMX y
       Tailwind, con verificación por teléfono.
+- [x] **3. Panel admin:** login con sesión firmada, agenda por barbero y
+      gestión de servicios.
 - [ ] 3. Panel admin
 - [ ] 4. Chat con IA
 - [ ] 5. WhatsApp
