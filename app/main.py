@@ -1,13 +1,27 @@
-"""API y web de Barbería Norte (fase 2: reserva web)."""
+"""API y web de Barbería Norte (fase 2: reserva web, fase 3: panel admin)."""
 
+import secrets
 from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.sessions import SessionMiddleware
 
+from app.admin.router import router as admin_router
 from app.booking.router import router as booking_router
+from app.core.config import get_settings
 
-app = FastAPI(title="Barbería Norte API", version="0.2.0")
+settings = get_settings()
+
+app = FastAPI(title="Barbería Norte API", version="0.3.0")
+
+# Cookie de sesión firmada para el panel admin (8 h por defecto).
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=settings.session_secret or secrets.token_hex(32),
+    max_age=settings.session_max_age,
+    same_site="lax",
+)
 
 app.mount(
     "/static",
@@ -15,6 +29,7 @@ app.mount(
     name="static",
 )
 app.include_router(booking_router)
+app.include_router(admin_router)
 
 
 @app.get("/health")
