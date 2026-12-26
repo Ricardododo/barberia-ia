@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}Agenda · Panel admin{% endblock %}
+{% block content %}
+<div class="mb-6 flex flex-wrap items-center justify-between gap-3">
+  <h1 class="text-2xl font-bold text-slate-900">Agenda</h1>
+  <nav class="flex items-center gap-4 text-sm">
+    <a href="/admin/agenda" class="font-medium text-blue-600">Agenda</a>
+    <a href="/admin/servicios" class="text-slate-600 hover:text-blue-600"
+      >Servicios</a
+    >
+    <form action="/admin/logout" method="post">
+      <button type="submit" class="text-slate-600 hover:text-red-600">
+        Salir
+      </button>
+    </form>
+  </nav>
+</div>
+
+<div class="mb-4 flex flex-wrap items-end gap-4">
+  <div class="flex items-center gap-2">
+    <a
+      href="/admin/agenda?fecha={{ prev_day }}{% if selected_staff %}&barbero={{ selected_staff }}{% endif %}"
+      class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-100"
+      >←</a
+    >
+    <span class="font-medium capitalize text-slate-800">{{ day_label }}</span>
+    <a
+      href="/admin/agenda?fecha={{ next_day }}{% if selected_staff %}&barbero={{ selected_staff }}{% endif %}"
+      class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-100"
+      >→</a
+    >
+  </div>
+
+  <form method="get" action="/admin/agenda" class="flex items-end gap-3">
+    <label class="block text-sm font-medium text-slate-700">
+      Día
+      <input
+        type="date"
+        name="fecha"
+        value="{{ day }}"
+        class="mt-1 rounded-lg border border-slate-300"
+      />
+    </label>
+    <label class="block text-sm font-medium text-slate-700">
+      Barbero
+      <select name="barbero" class="mt-1 rounded-lg border border-slate-300">
+        <option value="">Todos</option>
+        {% for person in staff %}
+        <option
+          value="{{ person.id }}"
+          {% if person.id == selected_staff %}selected{% endif %}
+        >
+          {{ person.name }}
+        </option>
+        {% endfor %}
+      </select>
+    </label>
+    <button
+      type="submit"
+      class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+    >
+      Ver
+    </button>
+  </form>
+</div>
+
+{% if not grid.times %}
+<p class="rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-500">
+  No hay horario este día (domingo cerrado o sin barberos).
+</p>
+{% else %}
+<div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+  <table class="w-full text-sm">
+    <thead>
+      <tr class="border-b border-slate-200 bg-slate-50 text-left">
+        <th class="px-3 py-2 font-semibold text-slate-600">Hora</th>
+        {% for col in grid.columns %}
+        <th class="px-3 py-2 font-semibold text-slate-600">{{ col.name }}</th>
+        {% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for time_label in grid.times %} {% set row = loop.index0 %}
+      <tr class="border-b border-slate-100">
+        <td class="px-3 py-1 font-mono text-xs text-slate-500">
+          {{ time_label }}
+        </td>
+        {% for col in grid.columns %} {% set cell = col.cells[row] %}
+        <td
+          class="px-3 py-1 text-[11px]
+          {% if cell.kind == 'closed' %}bg-slate-100 text-slate-300
+          {% elif cell.kind == 'free' %}text-slate-400
+          {% elif cell.kind == 'booked' %}bg-blue-100 text-blue-900
+          {% elif cell.kind == 'cancelled' %}bg-slate-200 text-slate-500 line-through
+          {% elif cell.kind == 'blocked' %}bg-amber-100 text-amber-800{% endif %}"
+        >
+          {{ cell.label }}
+        </td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<p class="mt-3 flex flex-wrap gap-4 text-xs text-slate-500">
+  <span><span class="inline-block h-3 w-3 rounded bg-blue-100 align-middle"></span> Reservada</span>
+  <span><span class="inline-block h-3 w-3 rounded bg-slate-200 align-middle"></span> Cancelada</span>
+  <span><span class="inline-block h-3 w-3 rounded bg-amber-100 align-middle"></span> Bloqueo</span>
+  <span><span class="inline-block h-3 w-3 rounded bg-slate-100 align-middle"></span> Cerrado</span>
+</p>
+{% endif %}
+{% endblock %}
