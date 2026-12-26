@@ -6,7 +6,7 @@ from datetime import date, datetime, time, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.booking.models import Appointment, ShopSettings
+from app.booking.models import Appointment, Customer, ShopSettings
 from app.catalog.models import Service, Staff, TimeOff, WorkingHours, staff_services
 from app.core.config import get_settings
 from app.core.time import to_utc
@@ -111,6 +111,30 @@ def get_appointments(
     for row in session.scalars(query):
         busy.setdefault(row.staff_id, []).append((row.starts_at, row.ends_at))
     return busy
+
+
+def get_appointment_by_code(session: Session, code: str) -> Appointment | None:
+    query = select(Appointment).where(Appointment.booking_code == code)
+    return session.scalars(query).first()
+
+
+def get_customer_by_phone(session: Session, phone: str) -> Customer | None:
+    query = select(Customer).where(Customer.phone == phone)
+    return session.scalars(query).first()
+
+
+def list_staff_for_service(session: Session, service_id: int) -> list[Staff]:
+    """Barberos activos que hacen un servicio, ordenados por nombre."""
+    query = (
+        select(Staff)
+        .join(staff_services, staff_services.c.staff_id == Staff.id)
+        .where(
+            staff_services.c.service_id == service_id,
+            Staff.is_active.is_(True),
+        )
+        .order_by(Staff.name)
+    )
+    return list(session.scalars(query))
 
 
 def get_slot_minutes(session: Session) -> int:
