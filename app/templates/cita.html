@@ -26,7 +26,7 @@
       required
       maxlength="10"
       placeholder="ABCD12"
-      class="mt-1 w-full rounded-lg border-slate-300 font-mono uppercase"
+      class="mt-1 w-full rounded-lg border border-slate-300 font-mono uppercase"
     />
   </label>
   <label class="block text-sm font-medium text-slate-700">
@@ -37,7 +37,7 @@
       required
       maxlength="20"
       placeholder="600 111 222"
-      class="mt-1 w-full rounded-lg border-slate-300"
+      class="mt-1 w-full rounded-lg border border-slate-300"
     />
   </label>
   <button
@@ -103,7 +103,7 @@
         <select
           name="staff_id"
           id="sel-staff"
-          class="mt-1 w-full rounded-lg border-slate-300"
+          class="mt-1 w-full rounded-lg border border-slate-300"
         >
           <option value="">Cualquiera</option>
           {% for person in staff %}
@@ -125,7 +125,7 @@
           value="{{ to_local(appointment.starts_at).strftime('%Y-%m-%d') }}"
           min="{{ today }}"
           required
-          class="mt-1 w-full rounded-lg border-slate-300"
+          class="mt-1 w-full rounded-lg border border-slate-300"
         />
       </label>
       <input

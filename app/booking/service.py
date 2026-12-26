@@ -3,7 +3,8 @@
 Todas las entradas (formulario, chat, WhatsApp, voz) llaman aquí.
 """
 
-from datetime import UTC, date, datetime, timedelta
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta
 from secrets import choice
 from string import ascii_uppercase, digits
 
@@ -13,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.booking import repository
 from app.booking.availability import Slot, compute_slots
 from app.booking.models import Appointment, Customer
-from app.catalog.models import Service
+from app.catalog.models import Service, Staff
 from app.core.time import to_local
 
 
@@ -94,6 +95,39 @@ def get_appointment(session: Session, booking_code: str) -> Appointment:
     if appointment is None:
         raise AppointmentNotFound("No existe ninguna cita con ese código")
     return appointment
+
+
+def get_slot_minutes(session: Session) -> int:
+    """Granularidad de huecos (la gestiona el Dueño en la tabla settings)."""
+    return repository.get_slot_minutes(session)
+
+
+@dataclass(frozen=True, slots=True)
+class DaySchedule:
+    """Todo lo de un día: la agenda que pinta el panel admin."""
+
+    day: date
+    staff: list[Staff]
+    hours: dict[int, list[tuple[int, time, time]]]
+    appointments: list[Appointment]
+    time_offs: dict[int, list[tuple[datetime, datetime]]]
+
+
+def get_day_schedule(
+    session: Session, *, day: date, staff_id: int | None = None
+) -> DaySchedule:
+    """Datos de la agenda de un día (todas las citas, también canceladas)."""
+    staff = repository.list_staff(session)
+    if staff_id is not None:
+        staff = [person for person in staff if person.id == staff_id]
+    staff_ids = [person.id for person in staff]
+    return DaySchedule(
+        day=day,
+        staff=staff,
+        hours=repository.get_hours(session, staff_ids),
+        appointments=repository.get_appointments_range(session, day, day),
+        time_offs=repository.get_time_offs(session, staff_ids, day, day),
+    )
 
 
 def verify_identity(appointment: Appointment, phone: str) -> None:
