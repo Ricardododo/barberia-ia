@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{% block title %}Barbería Norte{% endblock %}</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script
+      src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.11/dist/htmx.min.js"
+      integrity="sha384-2OatzQy1H+Zd/IIrjr1TcuDGqLXeHhbooAyJY1KdQMKnr4LZ22k31GBLdYKHmVjg"
+      crossorigin="anonymous"
+    ></script>
+    <link rel="stylesheet" href="/static/app.css" />
+  </head>
+  <body class="flex min-h-screen flex-col bg-slate-50 text-slate-800">
+    <header class="bg-slate-900 text-white">
+      <div
+        class="mx-auto flex max-w-3xl items-center justify-between px-4 py-4"
+      >
+        <a href="/" class="text-lg font-bold tracking-tight">
+          Barbería <span class="text-amber-400">Norte</span>
+        </a>
+        <nav class="flex gap-5 text-sm">
+          <a href="/" class="hover:text-amber-300">Servicios</a>
+          <a href="/cita" class="hover:text-amber-300">Mi cita</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="mx-auto w-full max-w-3xl flex-1 px-4 py-8">
+      {% block content %}{% endblock %}
+    </main>
+
+    <footer class="border-t border-slate-200 bg-white py-6 text-center text-xs text-slate-500">
+      Barbería Norte · demo con datos ficticios ·
+      sistema de reservas con asistente de IA
+    </footer>
+
+    {% block scripts %}{% endblock %}
+  </body>
+</html>

@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Cita confirmada · Barbería Norte{% endblock %}
+{% block content %}
+<div
+  class="rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm font-medium text-green-700"
+>
+  {% if appointment.status == "cancelled" %}
+  La cita está cancelada.
+  {% else %}
+  ¡Cita reservada! Guarda tu código.
+  {% endif %}
+</div>
+
+<h1 class="mt-6 text-2xl font-bold text-slate-900">Tu cita</h1>
+
+<dl class="mt-4 divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
+  <div class="flex justify-between px-4 py-3">
+    <dt class="text-sm text-slate-500">Código</dt>
+    <dd class="font-mono font-semibold text-slate-900">
+      {{ appointment.booking_code }}
+    </dd>
+  </div>
+  <div class="flex justify-between px-4 py-3">
+    <dt class="text-sm text-slate-500">Estado</dt>
+    <dd class="font-medium text-slate-900">
+      {% if appointment.status == "booked" %}Reservada
+      {% elif appointment.status == "cancelled" %}Cancelada
+      {% else %}{{ appointment.status }}{% endif %}
+    </dd>
+  </div>
+  <div class="flex justify-between px-4 py-3">
+    <dt class="text-sm text-slate-500">Servicio</dt>
+    <dd class="font-medium text-slate-900">
+      {{ appointment.service.name }} ·
+      {{ appointment.service.duration_minutes }} min
+    </dd>
+  </div>
+  <div class="flex justify-between px-4 py-3">
+    <dt class="text-sm text-slate-500">Barbero</dt>
+    <dd class="font-medium text-slate-900">{{ appointment.staff.name }}</dd>
+  </div>
+  <div class="flex justify-between px-4 py-3">
+    <dt class="text-sm text-slate-500">Fecha y hora</dt>
+    <dd class="font-medium text-slate-900">
+      {{ to_local(appointment.starts_at).strftime("%A %d/%m/%Y %H:%M") }}
+    </dd>
+  </div>
+  <div class="flex justify-between px-4 py-3">
+    <dt class="text-sm text-slate-500">Cliente</dt>
+    <dd class="font-medium text-slate-900">
+      {{ appointment.customer.name }} · {{ appointment.customer.phone }}
+    </dd>
+  </div>
+</dl>
+
+<div class="mt-6 flex flex-wrap gap-3">
+  <a
+    href="/cita?code={{ appointment.booking_code }}"
+    class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+  >
+    Ver, cambiar o cancelar
+  </a>
+  <a
+    href="/"
+    class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
+  >
+    Volver al inicio
+  </a>
+</div>
+{% endblock %}

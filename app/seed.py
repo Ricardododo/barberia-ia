@@ -34,13 +34,13 @@ CUSTOMERS = [
     ("Marta Lopez", "+34600555666", "marta@example.com"),
 ]
 
-# Lunes a viernes: 9:00-14:00 y 13:00-17:00; sabados: 9:00-14:00.
+# Lunes a viernes: 9:00-14:00 y 17:00-21:00; sabados: 9:00-15:00.
 WEEKDAY_HOURS = [
     (day_of_week, start, end)
     for day_of_week in range(5)  # 0 = lunes ... 4 = viernes
-    for start, end in ((time(9, 0), time(14, 0)), (time(13, 0), time(17, 0)))
+    for start, end in ((time(9, 0), time(14, 0)), (time(17, 0), time(21, 0)))
 ]
-SATURDAY_HOURS = [(5, time(9, 0), time(14, 0))]
+SATURDAY_HOURS = [(5, time(9, 0), time(15, 0))]
 
 
 def _get_or_create(session: Session, model, key: dict, defaults: dict | None = None):
@@ -166,7 +166,7 @@ def run(session: Session | None = None) -> None:
                 "Barba",
                 CUSTOMERS[0][1],
                 second_day,
-                16,
+                18,
                 0,
                 "cancelled",
                 "whatsapp",

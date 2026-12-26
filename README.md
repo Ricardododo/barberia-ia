@@ -12,7 +12,7 @@ misma lógica de negocio (`app/booking/service.py`).
 - **FastAPI + Pydantic** — API
 - **SQLAlchemy 2 + Alembic** — ORM y migraciones
 - **PostgreSQL 18** (Docker en local) — base de datos
-- **Jinja2 + HTMX + Tailwind** — plantillas (fases siguientes)
+- **Jinja2 + HTMX + Tailwind** — plantillas (fase 2)
 - **SDK de Anthropic** (tool use) — chat (fase 4)
 - **Vapi** — voz y teléfono (fases 6 y 7), **WhatsApp Cloud API** — fase 5
 - **pytest + Ruff** — pruebas y lint
@@ -41,7 +41,21 @@ python -m app.seed
 uvicorn app.main:app --reload
 ```
 
-La API responde en <http://127.0.0.1:8000/health>.
+La API responde en <http://127.0.0.1:8000/health> y la web de reservas en
+<http://127.0.0.1:8000/>.
+
+### Rutas web (fase 2)
+
+| Ruta | Qué hace |
+|---|---|
+| `GET /` | Servicios activos |
+| `GET /reservar?service_id=N` | Formulario: barbero, día y huecos (htmx) |
+| `GET /huecos?service_id&day[&staff_id]` | Parcial con las horas libres de un día |
+| `POST /reservar` | Crea la cita → `/confirmacion/<código>` |
+| `GET /confirmacion/<código>` | Resumen de la cita |
+| `GET/POST /cita` | Acceso a la cita con código + teléfono (regla 5) |
+| `POST /cita/<código>/cambiar` | Cambia de hueco tras verificar |
+| `POST /cita/<código>/cancelar` | Cancela y libera el hueco |
 
 ## Pruebas y calidad
 
@@ -73,13 +87,17 @@ huecos comprueba los cambios de hora (salto de primavera y de otoño).
 
 ```
 app/
-  main.py            # API mínima (fase 1)
+  main.py            # arranque: API + web (fase 2)
   core/              # configuración, base de datos, utilidades de hora
-  booking/           # modelos, disponibilidad, repositorio, servicio
+  booking/           # modelos, disponibilidad, repositorio, servicio,
+                     # esquemas y router web
   catalog/           # servicios, barberos, horarios, bloqueos
+  templates/         # plantillas Jinja2 (base, index, reservar, cita…)
+  static/            # CSS propio (Tailwind y htmx van por CDN en la demo)
   seed.py            # datos de ejemplo idempotentes
 migrations/          # Alembic (primera migración + restricción de exclusión)
-tests/               # disponibilidad, solapamiento, concurrencia, DST, seed
+tests/               # disponibilidad, solapamiento, concurrencia, DST, seed,
+                     # API y reserva web
 docker-compose.yml
 ```
 
@@ -87,7 +105,8 @@ docker-compose.yml
 
 - [x] **1. Base:** esqueleto, docker-compose, modelos, primera migración,
       datos de ejemplo y cálculo de huecos.
-- [ ] 2. Reserva web
+- [x] **2. Reserva web:** reservar, cambiar y cancelar con Jinja2, HTMX y
+      Tailwind, con verificación por teléfono.
 - [ ] 3. Panel admin
 - [ ] 4. Chat con IA
 - [ ] 5. WhatsApp

@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block title %}Reservar · Barbería Norte{% endblock %}
+{% block content %}
+<h1 class="mb-1 text-2xl font-bold text-slate-900">Reservar cita</h1>
+<p class="mb-6 text-sm text-slate-600">
+  Servicio: <strong>{{ service.name }}</strong> ·
+  {{ service.duration_minutes }} min ·
+  {{ "%.2f"|format(service.price_cents / 100) }} €
+</p>
+
+{% if error %}
+<div
+  role="alert"
+  class="mb-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+>
+  {{ error }}
+</div>
+{% endif %}
+
+<form action="/reservar" method="post" class="space-y-6">
+  <div id="datos-huecos" class="grid gap-4 sm:grid-cols-2">
+    <input type="hidden" name="service_id" value="{{ service.id }}" />
+    <label class="block text-sm font-medium text-slate-700">
+      Barbero
+      <select
+        name="staff_id"
+        id="sel-staff"
+        class="mt-1 w-full rounded-lg border-slate-300"
+      >
+        <option value="">Cualquiera</option>
+        {% for person in staff %}
+        <option value="{{ person.id }}">{{ person.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="block text-sm font-medium text-slate-700">
+      Fecha
+      <input
+        type="date"
+        name="day"
+        id="sel-day"
+        value="{{ today }}"
+        min="{{ today }}"
+        required
+        class="mt-1 w-full rounded-lg border-slate-300"
+      />
+    </label>
+  </div>
+
+  <fieldset>
+    <legend class="mb-2 text-sm font-medium text-slate-700">Hora</legend>
+    <div
+      id="huecos"
+      hx-get="/huecos"
+      hx-trigger="load, change from:#sel-staff, change from:#sel-day"
+      hx-include="#datos-huecos"
+      hx-target="this"
+    >
+      <span class="text-sm text-slate-500">Cargando huecos…</span>
+    </div>
+  </fieldset>
+
+  <div class="grid gap-4 sm:grid-cols-2">
+    <label class="block text-sm font-medium text-slate-700">
+      Nombre
+      <input
+        type="text"
+        name="name"
+        required
+        maxlength="80"
+        placeholder="Tu nombre"
+        class="mt-1 w-full rounded-lg border-slate-300"
+      />
+    </label>
+    <label class="block text-sm font-medium text-slate-700">
+      Teléfono
+      <input
+        type="tel"
+        name="phone"
+        required
+        maxlength="20"
+        placeholder="600 111 222"
+        class="mt-1 w-full rounded-lg border-slate-300"
+      />
+    </label>
+  </div>
+  <label class="block text-sm font-medium text-slate-700">
+    Email (opcional)
+    <input
+      type="email"
+      name="email"
+      maxlength="120"
+      placeholder="tu@email.com"
+      class="mt-1 w-full rounded-lg border-slate-300"
+    />
+  </label>
+
+  <button
+    type="submit"
+    class="w-full rounded-lg bg-blue-600 px-4 py-3 font-medium text-white hover:bg-blue-700 sm:w-auto"
+  >
+    Confirmar reserva
+  </button>
+</form>
+{% endblock %}
