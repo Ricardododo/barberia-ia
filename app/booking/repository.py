@@ -166,6 +166,10 @@ def list_staff(session: Session, *, only_active: bool = True) -> list[Staff]:
     return list(session.scalars(query))
 
 
+def get_staff(session: Session, staff_id: int) -> Staff | None:
+    return session.get(Staff, staff_id)
+
+
 def get_slot_minutes(session: Session) -> int:
     """Granularidad de huecos: la gestiona el Dueño; si no hay fila, el inicial."""
     settings_row = session.get(ShopSettings, 1)

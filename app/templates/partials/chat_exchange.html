@@ -1,0 +1,20 @@
+{% if user_text %}
+<div class="flex justify-end">
+  <div class="max-w-[85%] rounded-2xl rounded-tr-sm bg-blue-600 px-4 py-2 text-sm whitespace-pre-wrap text-white">{{ user_text }}</div>
+</div>
+{% endif %}
+{% if reply %}
+<div class="flex justify-start">
+  <div class="max-w-[85%] rounded-2xl rounded-tl-sm border border-slate-200 bg-white px-4 py-2 text-sm whitespace-pre-wrap text-slate-800">{{ reply }}</div>
+</div>
+{% endif %}
+{% if error %}
+<div class="flex justify-start">
+  <div role="alert" class="max-w-[85%] rounded-2xl rounded-tl-sm border border-red-200 bg-red-50 px-4 py-2 text-sm whitespace-pre-wrap text-red-700">{{ error }}</div>
+</div>
+{% endif %}
+{% if notice %}
+<div class="flex justify-start">
+  <div role="status" class="max-w-[85%] rounded-2xl rounded-tl-sm border border-amber-200 bg-amber-50 px-4 py-2 text-sm whitespace-pre-wrap text-amber-800">{{ notice }}</div>
+</div>
+{% endif %}
