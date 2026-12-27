@@ -15,6 +15,7 @@ from datetime import date, datetime
 
 from sqlalchemy.orm import Session
 
+from app.automation import notifications
 from app.booking import repository
 from app.booking import service as booking_service
 from app.booking.schemas import PHONE_RE, normalize_phone
@@ -288,6 +289,7 @@ def _create_booking(
         channel=channel,
     )
     session.commit()
+    notifications.notify_booking_event(appointment, "confirmation")
     return (
         f"Cita creada con éxito. Código de reserva: {appointment.booking_code}. "
         f"{appointment.service.name} con "
@@ -309,6 +311,7 @@ def _reschedule(session: Session, args: dict) -> str:
         staff_id=int(args["staff_id"]) if args.get("staff_id") else None,
     )
     session.commit()
+    notifications.notify_booking_event(appointment, "reschedule")
     return (
         f"Cita {appointment.booking_code} cambiada a "
         f"{to_local(appointment.starts_at).strftime('%d/%m/%Y %H:%M')} "
@@ -324,6 +327,7 @@ def _cancel(session: Session, args: dict) -> str:
         phone=phone,
     )
     session.commit()
+    notifications.notify_booking_event(appointment, "cancellation")
     return (
         f"Cita {appointment.booking_code} cancelada. El hueco ya está libre "
         "para otra persona."

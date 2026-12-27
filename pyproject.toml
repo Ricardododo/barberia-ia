@@ -1,6 +1,6 @@
 [project]
 name = "barberia-ia"
-version = "0.1.0"
+version = "0.8.0"
 description = "Sistema de reservas automatizado con asistente de IA por chat y voz (Barbería Norte)"
 readme = "README.md"
 requires-python = ">=3.14"
@@ -16,6 +16,7 @@ dependencies = [
     "itsdangerous>=2.2",
     "anthropic>=2.25",
     "httpx>=0.29",
+    "apscheduler>=3.11",
 ]
 
 [project.optional-dependencies]
@@ -33,6 +34,7 @@ packages = [
     "app",
     "app.admin",
     "app.ai",
+    "app.automation",
     "app.booking",
     "app.catalog",
     "app.core",

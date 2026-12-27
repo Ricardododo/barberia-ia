@@ -28,7 +28,7 @@ def test_seed_creates_expected_data(session):
     assert counts["services"] == 5
     assert counts["staff"] == 3
     assert counts["customers"] == 3
-    assert counts["appointments"] == 4
+    assert counts["appointments"] == 7
     assert counts["working_hours"] == 33  # 3 barberos x (5 dias x 2 tramos + sabado)
     assert counts["time_off"] == 1
 
@@ -67,3 +67,47 @@ def test_seed_uses_fictitious_data(session):
 
     for appointment in session.scalars(select(Appointment)):
         assert to_local(appointment.starts_at).weekday() != 6
+
+
+def test_seed_covers_all_statuses_and_channels(session):
+    run(session)
+    appointments = list(session.scalars(select(Appointment)))
+    assert {item.status for item in appointments} == {
+        "booked",
+        "cancelled",
+        "completed",
+        "no_show",
+    }
+    assert {item.channel for item in appointments} == {
+        "web",
+        "chat",
+        "whatsapp",
+        "voice",
+        "phone",
+    }
+    assert all(item.reminder_sent_at is None for item in appointments)
+
+
+def test_seed_normalizes_legacy_names_without_duplicates(session):
+    """Una BD de fases anteriores (sin tildes) no acaba con filas duplicadas."""
+    session.add(Service(name="Afeitado clasico", duration_minutes=30, price_cents=2000))
+    session.add(Staff(name="Ivan Gomez"))
+    session.add(Customer(name="Lucia Fernandez", phone="+34600111222"))
+    session.flush()
+
+    run(session)
+
+    counts = _counts(session)
+    assert counts["services"] == 5
+    assert counts["staff"] == 3
+    assert counts["customers"] == 3
+    services = set(session.scalars(select(Service.name)))
+    assert "Afeitado clásico" in services
+    assert "Afeitado clasico" not in services
+    staff = set(session.scalars(select(Staff.name)))
+    assert {"Mateo Ruiz", "Iván Gómez", "Rubén Soto"} == staff
+    assert session.scalars(select(Customer.name).order_by(Customer.id)).all() == [
+        "Lucía Fernández",
+        "Carlos Mendoza",
+        "Marta López",
+    ]
