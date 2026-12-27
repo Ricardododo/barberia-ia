@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Chat con IA · Barbería Norte{% endblock %}
+{% block content %}
+<div class="mb-4 flex flex-wrap items-start justify-between gap-3">
+  <div>
+    <h1 class="text-2xl font-bold text-slate-900">Chat con la asistente</h1>
+    <p class="mt-1 text-sm text-slate-600">
+      Reserva, cambia o cancela tu cita hablando con ella.
+    </p>
+  </div>
+  <form action="/chat/reset" method="post">
+    <button
+      type="submit"
+      class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100"
+    >
+      Empezar de nuevo
+    </button>
+  </form>
+</div>
+
+<div
+  role="note"
+  class="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
+>
+  <strong>Aviso:</strong> hablas con una IA, no con una persona. Sus respuestas
+  se basan solo en la agenda real de la barbería (demo con datos ficticios).
+  Si lo prefieres, <a href="/reservar" class="underline">reserva con el formulario</a>.
+</div>
+
+{% if notice %}
+<div
+  role="status"
+  class="mb-4 rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600"
+>
+  {{ notice }}
+</div>
+{% endif %}
+
+<div
+  id="messages"
+  class="mb-4 space-y-3"
+  aria-live="polite"
+>
+  {% if not transcript %}
+  <div class="flex justify-start">
+    <div class="max-w-[85%] rounded-2xl rounded-tl-sm border border-slate-200 bg-white px-4 py-2 text-sm whitespace-pre-wrap text-slate-800">
+      Hola. Soy la asistente virtual de Barbería Norte (una IA). Puedo consultar servicios y huecos reales, y reservar, cambiar o cancelar tu cita. ¿Qué necesitas?
+    </div>
+  </div>
+  {% endif %}
+  {% include "partials/chat_messages.html" %}
+</div>
+
+{% if configured %}
+<form
+  hx-post="/chat"
+  hx-target="#messages"
+  hx-swap="beforeend"
+  hx-on::after-request="if(event.detail.successful) this.reset()"
+  class="flex items-end gap-2"
+>
+  <label class="sr-only" for="message">Mensaje</label>
+  <textarea
+    id="message"
+    name="message"
+    rows="2"
+    required
+    maxlength="1000"
+    placeholder="Ej.: quiero un corte de pelo el jueves por la tarde"
+    class="block w-full resize-none rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+  ></textarea>
+  <button
+    type="submit"
+    class="rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60"
+  >
+    Enviar
+  </button>
+</form>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+  // htmx no cambia respuestas de error por defecto; el límite de uso (429)
+  // se pinta igualmente como aviso en la conversación.
+  document.addEventListener("htmx:beforeSwap", function (event) {
+    if (event.detail.xhr.status === 429) {
+      event.detail.shouldSwap = true;
+      event.detail.isError = false;
+    }
+  });
+</script>
+{% endblock %}
