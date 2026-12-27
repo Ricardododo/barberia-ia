@@ -26,6 +26,9 @@ CONFIRMATION_REQUIRED = frozenset(
     {"create_booking", "reschedule_booking", "cancel_booking"}
 )
 
+# Canales de entrada que pueden crear citas (coinciden con el CHECK de la BD).
+CHANNELS = frozenset({"chat", "whatsapp", "voice", "phone"})
+
 # Confirmación explícita: empieza por un sí, no es una pregunta.
 _AFFIRMATIVE_RE = re.compile(
     r"^\s*(sí|si|vale|ok|okay|dale|claro|perfecto|confirmo|confirmado|"
@@ -161,6 +164,7 @@ def dispatch(
     *,
     session: Session,
     last_user_text: str = "",
+    channel: str = "chat",
 ) -> tuple[str, bool]:
     """Ejecuta una herramienta y devuelve (contenido, es_error)."""
     if name not in {tool["name"] for tool in TOOLS}:
@@ -175,7 +179,7 @@ def dispatch(
         if name == "check_availability":
             return _check_availability(session, args), False
         if name == "create_booking":
-            return _create_booking(session, args), False
+            return _create_booking(session, args, channel), False
         if name == "reschedule_booking":
             return _reschedule(session, args), False
         if name == "cancel_booking":
@@ -241,7 +245,9 @@ def _check_availability(session: Session, args: dict) -> str:
     return "\n".join(lines)
 
 
-def _create_booking(session: Session, args: dict) -> str:
+def _create_booking(session: Session, args: dict, channel: str = "chat") -> str:
+    if channel not in CHANNELS:
+        raise ValueError(f"Canal no válido: {channel}")
     day = _parse_day(args["date"])
     starts_at = _local_start(day, str(args["time"]))
     phone = normalize_phone(str(args["phone"]))
@@ -256,7 +262,7 @@ def _create_booking(session: Session, args: dict) -> str:
         service_id=int(args["service_id"]),
         staff_id=int(args["staff_id"]),
         starts_at=starts_at,
-        channel="chat",
+        channel=channel,
     )
     session.commit()
     return (
