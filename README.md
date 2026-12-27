@@ -68,6 +68,20 @@ La API responde en <http://127.0.0.1:8000/health> y la web de reservas en
 | `POST /admin/servicios/<id>` | Editar servicio |
 | `POST /admin/servicios/<id>/toggle` | Activar / desactivar |
 
+### Rutas del chat con IA (fase 4)
+
+| Ruta | Qué hace |
+|---|---|
+| `GET /chat` | Página del chat con el aviso de que es una IA |
+| `POST /chat` | Envía un mensaje (htmx) → respuesta del asistente; 429 si se supera el límite |
+| `POST /chat/reset` | Borra la conversación de la sesión |
+
+La IA solo dispone de 6 herramientas (`list_services`, `check_availability`,
+`create_booking`, `reschedule_booking`, `cancel_booking`, `handoff_to_human`)
+que llaman a `booking/service.py`; no inventa datos y exige un "sí" explícito
+antes de crear, cambiar o cancelar. Sin `ANTHROPIC_API_KEY` el chat se muestra
+como no disponible.
+
 ## Pruebas y calidad
 
 ```bash
@@ -92,6 +106,9 @@ Copia `.env.example` a `.env` y ajusta si hace falta:
 | `SLOT_MINUTES` | Granularidad inicial de huecos (luego la ajusta el Dueño) |
 | `ADMIN_USER` / `ADMIN_PASSWORD` | Acceso al panel `/admin` (si la contraseña está vacía, no deja entrar) |
 | `SESSION_SECRET` | Secreto de la cookie de sesión del panel (8 h) |
+| `ANTHROPIC_API_KEY` | Clave del SDK de Anthropic (nunca en el repo; sin ella el chat no está disponible) |
+| `ANTHROPIC_MODEL` | Modelo del chat (por defecto `claude-haiku-5-5`, rápido y barato) |
+| `CHAT_RATE_LIMIT` / `CHAT_RATE_WINDOW` | Límite de uso del chat: mensajes por ventana de segundos (20 cada 10 min) |
 
 Se guarda siempre en **UTC** y se muestra en `Europe/Madrid`; el cálculo de
 huecos comprueba los cambios de hora (salto de primavera y de otoño).
@@ -100,17 +117,19 @@ huecos comprueba los cambios de hora (salto de primavera y de otoño).
 
 ```
 app/
-  main.py            # arranque: API + web (fase 2)
+  main.py            # arranque: API + web
   core/              # configuración, base de datos, utilidades de hora
   booking/           # modelos, disponibilidad, repositorio, servicio,
                      # esquemas y router web
-  catalog/           # servicios, barberos, horarios, bloqueos
-  templates/         # plantillas Jinja2 (base, index, reservar, cita…)
+  catalog/           # servicios, barberos, horarios, bloqueos y su servicio
+  admin/             # panel del Dueño: auth (sesión firmada) y router
+  ai/                # chat con IA: agente (tool use), herramientas, prompts, router
+  templates/         # plantillas Jinja2 (base, index, reservar, cita, chat, admin…)
   static/            # CSS propio (Tailwind y htmx van por CDN en la demo)
   seed.py            # datos de ejemplo idempotentes
 migrations/          # Alembic (primera migración + restricción de exclusión)
 tests/               # disponibilidad, solapamiento, concurrencia, DST, seed,
-                     # API y reserva web
+                     # API, reserva web, panel admin y chat con IA
 docker-compose.yml
 ```
 
@@ -122,8 +141,8 @@ docker-compose.yml
       Tailwind, con verificación por teléfono.
 - [x] **3. Panel admin:** login con sesión firmada, agenda por barbero y
       gestión de servicios.
-- [ ] 3. Panel admin
-- [ ] 4. Chat con IA
+- [x] **4. Chat con IA:** agente con tool use sobre `booking/service` y las
+      reglas de confirmación, identidad, transparencia y límite de uso.
 - [ ] 5. WhatsApp
 - [ ] 6. Voz en navegador
 - [ ] 7. Teléfono
