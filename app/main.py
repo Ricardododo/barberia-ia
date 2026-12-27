@@ -1,4 +1,4 @@
-"""API y web de Barbería Norte (reserva web, admin, chat con IA y WhatsApp)."""
+"""API y web de Barbería Norte (web, admin, chat con IA, WhatsApp y voz)."""
 
 import secrets
 from pathlib import Path
@@ -11,11 +11,12 @@ from app.admin.router import router as admin_router
 from app.ai.router import router as ai_router
 from app.booking.router import router as booking_router
 from app.core.config import get_settings
+from app.voice.router import router as voice_router
 from app.whatsapp.router import router as whatsapp_router
 
 settings = get_settings()
 
-app = FastAPI(title="Barbería Norte API", version="0.5.0")
+app = FastAPI(title="Barbería Norte API", version="0.6.0")
 
 # Cookie de sesión firmada para el panel admin (8 h por defecto).
 app.add_middleware(
@@ -34,6 +35,7 @@ app.include_router(booking_router)
 app.include_router(admin_router)
 app.include_router(ai_router)
 app.include_router(whatsapp_router)
+app.include_router(voice_router)
 
 
 @app.get("/health")
