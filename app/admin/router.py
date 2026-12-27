@@ -1,25 +1,27 @@
-"""Rutas del panel admin (fase 3): login, agenda por barbero y servicios.
+"""Rutas del panel admin: login, agenda, servicios, barberos, horarios y métricas.
 
 Todas las rutas cuelgan de `auth.require_admin`: sin sesión válida → 303
-al login. La lógica de negocio vive en `booking/service` y `catalog/service`.
+al login. La lógica de negocio vive en `booking/service`, `booking/metrics`,
+`catalog/service` y `automation`.
 """
 
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
 from app.admin import auth
+from app.booking import metrics as booking_metrics
 from app.booking import service as booking_service
 from app.booking.availability import merge_ranges
 from app.booking.service import DaySchedule
 from app.catalog import service as catalog_service
 from app.core.db import get_session
-from app.core.time import business_tz, to_local
+from app.core.time import business_tz, to_local, to_utc
 
 router = APIRouter(prefix="/admin")
 
@@ -128,6 +130,7 @@ def agenda(
     schedule = booking_service.get_day_schedule(session, day=day, staff_id=barbero)
     step = booking_service.get_slot_minutes(session)
     grid = _agenda_grid(schedule, step_minutes=step)
+    message = request.session.pop("flash", None)
     return _render(
         request,
         "admin/agenda.html",
@@ -138,7 +141,23 @@ def agenda(
         next_day=(day + timedelta(days=1)).isoformat(),
         staff=catalog_service.list_staff(session),
         selected_staff=barbero,
+        appointments=schedule.appointments,
+        status_labels=_STATUS_LABELS,
+        message=message,
     )
+
+
+_STATUS_LABELS = {
+    "booked": "Reservada",
+    "cancelled": "Cancelada",
+    "completed": "Completada",
+    "no_show": "No presentada",
+}
+_STATUS_FLASH = {
+    "booked": "reservada",
+    "completed": "completada",
+    "no_show": "no presentada",
+}
 
 
 def _agenda_grid(schedule: DaySchedule, *, step_minutes: int) -> dict:
@@ -333,3 +352,337 @@ def servicio_toggle(
     state = "activado" if service.is_active else "desactivado"
     request.session["flash"] = f"Servicio {state}."
     return RedirectResponse("/admin/servicios", status_code=303)
+
+
+# --- Agenda: estados de una cita -------------------------------------------
+
+
+@router.post("/citas/{code}/estado")
+def cita_estado(
+    request: Request,
+    code: str,
+    status: str = Form(...),
+    session: Session = Depends(get_session),
+    _: None = Depends(auth.require_admin),
+):
+    """Marca una cita como completada, no presentada o de nuevo reservada."""
+    try:
+        appointment = booking_service.update_appointment_status(session, code, status)
+    except booking_service.AppointmentNotFound as exc:
+        session.rollback()
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except booking_service.InvalidBooking as exc:
+        session.rollback()
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    day = to_local(appointment.starts_at).date().isoformat()
+    session.commit()
+    request.session["flash"] = (
+        f"Cita {appointment.booking_code} marcada como {_STATUS_FLASH[status]}."
+    )
+    return RedirectResponse(f"/admin/agenda?fecha={day}", status_code=303)
+
+
+# --- Barberos ----------------------------------------------------------------
+
+
+def _render_barberos(
+    request: Request,
+    session: Session,
+    *,
+    error: str | None = None,
+    message: str | None = None,
+    status: int = 200,
+) -> HTMLResponse:
+    return _render(
+        request,
+        "admin/barberos.html",
+        status=status,
+        staff=catalog_service.list_staff_all(session),
+        services=catalog_service.list_services_all(session),
+        error=error,
+        message=message,
+    )
+
+
+@router.get("/barberos", response_class=HTMLResponse)
+def barberos(
+    request: Request,
+    session: Session = Depends(get_session),
+    _: None = Depends(auth.require_admin),
+):
+    message = request.session.pop("flash", None)
+    return _render_barberos(request, session, message=message)
+
+
+@router.post("/barberos", response_class=HTMLResponse)
+def barbero_create(
+    request: Request,
+    name: str = Form(...),
+    session: Session = Depends(get_session),
+    _: None = Depends(auth.require_admin),
+):
+    try:
+        catalog_service.create_staff(session, name=name)
+        session.commit()
+    except catalog_service.CatalogError as exc:
+        session.rollback()
+        return _render_barberos(request, session, error=str(exc), status=422)
+    request.session["flash"] = "Barbero creado."
+    return RedirectResponse("/admin/barberos", status_code=303)
+
+
+@router.post("/barberos/{staff_id}", response_class=HTMLResponse)
+def barbero_update(
+    request: Request,
+    staff_id: int,
+    name: str = Form(...),
+    session: Session = Depends(get_session),
+    _: None = Depends(auth.require_admin),
+):
+    try:
+        catalog_service.update_staff(session, staff_id, name=name)
+        session.commit()
+    except catalog_service.StaffNotFound as exc:
+        session.rollback()
+        return _render_barberos(request, session, error=str(exc), status=404)
+    except catalog_service.CatalogError as exc:
+        session.rollback()
+        return _render_barberos(request, session, error=str(exc), status=422)
+    request.session["flash"] = "Barbero actualizado."
+    return RedirectResponse("/admin/barberos", status_code=303)
+
+
+@router.post("/barberos/{staff_id}/toggle", response_class=HTMLResponse)
+def barbero_toggle(
+    request: Request,
+    staff_id: int,
+    session: Session = Depends(get_session),
+    _: None = Depends(auth.require_admin),
+):
+    try:
+        person = catalog_service.toggle_staff(session, staff_id)
+        session.commit()
+    except catalog_service.StaffNotFound as exc:
+        session.rollback()
+        return _render_barberos(request, session, error=str(exc), status=404)
+    state = "activado" if person.is_active else "desactivado"
+    request.session["flash"] = f"Barbero {state}."
+    return RedirectResponse("/admin/barberos", status_code=303)
+
+
+@router.post("/barberos/{staff_id}/servicios", response_class=HTMLResponse)
+def barbero_servicios(
+    request: Request,
+    staff_id: int,
+    service_ids: list[int] | None = Form(None),
+    session: Session = Depends(get_session),
+    _: None = Depends(auth.require_admin),
+):
+    try:
+        catalog_service.set_staff_services(session, staff_id, service_ids or [])
+        session.commit()
+    except catalog_service.StaffNotFound as exc:
+        session.rollback()
+        return _render_barberos(request, session, error=str(exc), status=404)
+    except catalog_service.CatalogError as exc:
+        session.rollback()
+        return _render_barberos(request, session, error=str(exc), status=422)
+    request.session["flash"] = "Servicios del barbero actualizados."
+    return RedirectResponse("/admin/barberos", status_code=303)
+
+
+# --- Horarios, bloqueos y granularidad --------------------------------------
+
+
+def _parse_time(value: str) -> time:
+    try:
+        return time.fromisoformat(value.strip())
+    except ValueError:
+        raise catalog_service.InvalidStaff("Hora no válida (usa HH:MM)") from None
+
+
+def _parse_local_datetime(value: str) -> datetime:
+    try:
+        parsed = datetime.fromisoformat(value.strip())
+    except ValueError:
+        raise catalog_service.InvalidStaff("Fecha y hora no válidas") from None
+    return to_utc(parsed)
+
+
+def _render_horarios(
+    request: Request,
+    session: Session,
+    *,
+    staff_id: int | None = None,
+    error: str | None = None,
+    message: str | None = None,
+    status: int = 200,
+) -> HTMLResponse:
+    staff = catalog_service.list_staff_all(session)
+    selected = next((person for person in staff if person.id == staff_id), None)
+    if selected is None and staff:
+        selected = staff[0]
+    hours = catalog_service.list_working_hours(session, selected.id) if selected else []
+    time_offs = catalog_service.list_time_offs(session, selected.id) if selected else []
+    return _render(
+        request,
+        "admin/horarios.html",
+        status=status,
+        staff=staff,
+        selected=selected,
+        hours=hours,
+        time_offs=time_offs,
+        slot_minutes=booking_service.get_slot_minutes(session),
+        weekdays=_WEEKDAYS_ES,
+        error=error,
+        message=message,
+    )
+
+
+@router.get("/horarios", response_class=HTMLResponse)
+def horarios(
+    request: Request,
+    barbero: int | None = None,
+    session: Session = Depends(get_session),
+    _: None = Depends(auth.require_admin),
+):
+    message = request.session.pop("flash", None)
+    return _render_horarios(request, session, staff_id=barbero, message=message)
+
+
+@router.post("/horarios", response_class=HTMLResponse)
+def horario_create(
+    request: Request,
+    staff_id: int = Form(...),
+    day_of_week: int = Form(...),
+    start: str = Form(...),
+    end: str = Form(...),
+    session: Session = Depends(get_session),
+    _: None = Depends(auth.require_admin),
+):
+    try:
+        start_time = _parse_time(start)
+        end_time = _parse_time(end)
+        catalog_service.add_working_hours(
+            session,
+            staff_id,
+            day_of_week=day_of_week,
+            start_time=start_time,
+            end_time=end_time,
+        )
+        session.commit()
+    except catalog_service.StaffNotFound as exc:
+        session.rollback()
+        return _render_horarios(
+            request, session, staff_id=staff_id, error=str(exc), status=404
+        )
+    except catalog_service.CatalogError as exc:
+        session.rollback()
+        return _render_horarios(
+            request, session, staff_id=staff_id, error=str(exc), status=422
+        )
+    request.session["flash"] = "Tramo de horario añadido."
+    return RedirectResponse(f"/admin/horarios?barbero={staff_id}", status_code=303)
+
+
+@router.post("/horarios/{hour_id}/eliminar")
+def horario_delete(
+    request: Request,
+    hour_id: int,
+    staff_id: int | None = Form(None),
+    session: Session = Depends(get_session),
+    _: None = Depends(auth.require_admin),
+):
+    try:
+        catalog_service.delete_working_hours(session, hour_id)
+        session.commit()
+    except catalog_service.CatalogError as exc:
+        session.rollback()
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    request.session["flash"] = "Tramo de horario eliminado."
+    target = f"/admin/horarios?barbero={staff_id}" if staff_id else "/admin/horarios"
+    return RedirectResponse(target, status_code=303)
+
+
+@router.post("/bloqueos", response_class=HTMLResponse)
+def bloqueo_create(
+    request: Request,
+    staff_id: int = Form(...),
+    starts: str = Form(...),
+    ends: str = Form(...),
+    reason: str = Form(""),
+    session: Session = Depends(get_session),
+    _: None = Depends(auth.require_admin),
+):
+    try:
+        starts_at = _parse_local_datetime(starts)
+        ends_at = _parse_local_datetime(ends)
+        catalog_service.add_time_off(
+            session,
+            staff_id,
+            starts_at=starts_at,
+            ends_at=ends_at,
+            reason=reason or None,
+        )
+        session.commit()
+    except catalog_service.StaffNotFound as exc:
+        session.rollback()
+        return _render_horarios(
+            request, session, staff_id=staff_id, error=str(exc), status=404
+        )
+    except catalog_service.CatalogError as exc:
+        session.rollback()
+        return _render_horarios(
+            request, session, staff_id=staff_id, error=str(exc), status=422
+        )
+    request.session["flash"] = "Bloqueo añadido."
+    return RedirectResponse(f"/admin/horarios?barbero={staff_id}", status_code=303)
+
+
+@router.post("/bloqueos/{time_off_id}/eliminar")
+def bloqueo_delete(
+    request: Request,
+    time_off_id: int,
+    staff_id: int | None = Form(None),
+    session: Session = Depends(get_session),
+    _: None = Depends(auth.require_admin),
+):
+    try:
+        catalog_service.delete_time_off(session, time_off_id)
+        session.commit()
+    except catalog_service.CatalogError as exc:
+        session.rollback()
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    request.session["flash"] = "Bloqueo eliminado."
+    target = f"/admin/horarios?barbero={staff_id}" if staff_id else "/admin/horarios"
+    return RedirectResponse(target, status_code=303)
+
+
+@router.post("/ajustes/huecos", response_class=HTMLResponse)
+def ajustes_huecos(
+    request: Request,
+    slot_minutes: int = Form(...),
+    session: Session = Depends(get_session),
+    _: None = Depends(auth.require_admin),
+):
+    try:
+        catalog_service.set_slot_minutes(session, slot_minutes)
+        session.commit()
+    except catalog_service.CatalogError as exc:
+        session.rollback()
+        return _render_horarios(request, session, error=str(exc), status=422)
+    request.session["flash"] = "Granularidad de huecos actualizada."
+    return RedirectResponse("/admin/horarios", status_code=303)
+
+
+# --- Métricas ----------------------------------------------------------------
+
+
+@router.get("/metricas", response_class=HTMLResponse)
+def metricas(
+    request: Request,
+    session: Session = Depends(get_session),
+    _: None = Depends(auth.require_admin),
+):
+    data = booking_metrics.get_metrics(session)
+    return _render(request, "admin/metricas.html", **data)

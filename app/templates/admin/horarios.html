@@ -1,0 +1,251 @@
+{% extends "base.html" %}
+{% block title %}Horarios · Panel admin{% endblock %}
+{% block content %}
+<div class="mb-6 flex flex-wrap items-center justify-between gap-3">
+  <h1 class="text-2xl font-bold text-slate-900">Horarios y bloqueos</h1>
+  {% set active = 'horarios' %} {% include "admin/_nav.html" %}
+</div>
+
+{% if message %}
+<div
+  role="status"
+  class="mb-6 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700"
+>
+  {{ message }}
+</div>
+{% endif %}
+
+{% if error %}
+<div
+  role="alert"
+  class="mb-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+>
+  {{ error }}
+</div>
+{% endif %}
+
+<form method="get" action="/admin/horarios" class="mb-6 flex flex-wrap items-end gap-3">
+  <label class="block text-sm font-medium text-slate-700">
+    Barbero
+    <select name="barbero" class="mt-1 rounded-lg border border-slate-300">
+      {% for person in staff %}
+      <option value="{{ person.id }}" {% if selected and person.id == selected.id %}selected{% endif %}>
+        {{ person.name }}{% if not person.is_active %} (inactivo){% endif %}
+      </option>
+      {% endfor %}
+    </select>
+  </label>
+  <button
+    type="submit"
+    class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+  >
+    Ver
+  </button>
+</form>
+
+{% if not selected %}
+<p class="rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-500">
+  No hay barberos todavía. Crea uno en «Barberos» para configurar su horario.
+</p>
+{% else %}
+<h2 class="mb-2 text-lg font-semibold text-slate-900">
+  Horario semanal de {{ selected.name }}
+</h2>
+<div class="mb-3 overflow-x-auto rounded-xl border border-slate-200 bg-white">
+  <table class="w-full text-sm">
+    <thead>
+      <tr class="border-b border-slate-200 bg-slate-50 text-left">
+        <th class="px-3 py-2 font-semibold text-slate-600">Día</th>
+        <th class="px-3 py-2 font-semibold text-slate-600">Inicio</th>
+        <th class="px-3 py-2 font-semibold text-slate-600">Fin</th>
+        <th class="px-3 py-2"></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in hours %}
+      <tr class="border-b border-slate-100">
+        <td class="px-3 py-2">{{ weekdays[row.day_of_week]|capitalize }}</td>
+        <td class="px-3 py-2 font-mono text-xs">{{ row.start_time.strftime('%H:%M') }}</td>
+        <td class="px-3 py-2 font-mono text-xs">{{ row.end_time.strftime('%H:%M') }}</td>
+        <td class="px-3 py-2 text-right">
+          <form action="/admin/horarios/{{ row.id }}/eliminar" method="post">
+            <input type="hidden" name="staff_id" value="{{ selected.id }}" />
+            <button
+              type="submit"
+              class="rounded-lg border border-red-300 px-2 py-1 text-[11px] font-medium text-red-700 hover:bg-red-50"
+            >
+              Eliminar
+            </button>
+          </form>
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="4" class="px-3 py-4 text-slate-500">
+          Sin horario configurado: este barbero no tiene huecos.
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<form
+  action="/admin/horarios"
+  method="post"
+  class="mb-8 flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4"
+>
+  <input type="hidden" name="staff_id" value="{{ selected.id }}" />
+  <label class="block text-sm font-medium text-slate-700">
+    Día
+    <select name="day_of_week" class="mt-1 rounded-lg border border-slate-300">
+      {% for day_name in weekdays %}
+      <option value="{{ loop.index0 }}">{{ day_name|capitalize }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label class="block text-sm font-medium text-slate-700">
+    Inicio
+    <input
+      type="time"
+      name="start"
+      value="09:00"
+      required
+      class="mt-1 rounded-lg border border-slate-300"
+    />
+  </label>
+  <label class="block text-sm font-medium text-slate-700">
+    Fin
+    <input
+      type="time"
+      name="end"
+      value="14:00"
+      required
+      class="mt-1 rounded-lg border border-slate-300"
+    />
+  </label>
+  <button
+    type="submit"
+    class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+  >
+    Añadir tramo
+  </button>
+</form>
+
+<h2 class="mb-2 text-lg font-semibold text-slate-900">
+  Bloqueos y vacaciones de {{ selected.name }}
+</h2>
+<div class="mb-3 overflow-x-auto rounded-xl border border-slate-200 bg-white">
+  <table class="w-full text-sm">
+    <thead>
+      <tr class="border-b border-slate-200 bg-slate-50 text-left">
+        <th class="px-3 py-2 font-semibold text-slate-600">Desde</th>
+        <th class="px-3 py-2 font-semibold text-slate-600">Hasta</th>
+        <th class="px-3 py-2 font-semibold text-slate-600">Motivo</th>
+        <th class="px-3 py-2"></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for off in time_offs %}
+      <tr class="border-b border-slate-100">
+        <td class="px-3 py-2 font-mono text-xs">
+          {{ to_local(off.starts_at).strftime('%d/%m/%Y %H:%M') }}
+        </td>
+        <td class="px-3 py-2 font-mono text-xs">
+          {{ to_local(off.ends_at).strftime('%d/%m/%Y %H:%M') }}
+        </td>
+        <td class="px-3 py-2">{{ off.reason or '—' }}</td>
+        <td class="px-3 py-2 text-right">
+          <form action="/admin/bloqueos/{{ off.id }}/eliminar" method="post">
+            <input type="hidden" name="staff_id" value="{{ selected.id }}" />
+            <button
+              type="submit"
+              class="rounded-lg border border-red-300 px-2 py-1 text-[11px] font-medium text-red-700 hover:bg-red-50"
+            >
+              Eliminar
+            </button>
+          </form>
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="4" class="px-3 py-4 text-slate-500">
+          Sin bloqueos ni vacaciones.
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<form
+  action="/admin/bloqueos"
+  method="post"
+  class="mb-8 grid flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-[1fr_1fr_1fr_auto]"
+>
+  <input type="hidden" name="staff_id" value="{{ selected.id }}" />
+  <label class="block text-sm font-medium text-slate-700">
+    Desde (hora local)
+    <input
+      type="datetime-local"
+      name="starts"
+      required
+      class="mt-1 w-full rounded-lg border border-slate-300"
+    />
+  </label>
+  <label class="block text-sm font-medium text-slate-700">
+    Hasta (hora local)
+    <input
+      type="datetime-local"
+      name="ends"
+      required
+      class="mt-1 w-full rounded-lg border border-slate-300"
+    />
+  </label>
+  <label class="block text-sm font-medium text-slate-700">
+    Motivo
+    <input
+      type="text"
+      name="reason"
+      maxlength="120"
+      placeholder="Vacaciones, médico…"
+      class="mt-1 w-full rounded-lg border border-slate-300"
+    />
+  </label>
+  <button
+    type="submit"
+    class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+  >
+    Añadir bloqueo
+  </button>
+</form>
+{% endif %}
+
+<h2 class="mb-2 text-lg font-semibold text-slate-900">
+  Granularidad de los huecos
+</h2>
+<form
+  action="/admin/ajustes/huecos"
+  method="post"
+  class="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4"
+>
+  <label class="block text-sm font-medium text-slate-700">
+    Cada cuántos minutos se ofrecen huecos
+    <input
+      type="number"
+      name="slot_minutes"
+      value="{{ slot_minutes }}"
+      min="5"
+      max="240"
+      required
+      class="mt-1 w-32 rounded-lg border border-slate-300"
+    />
+  </label>
+  <button
+    type="submit"
+    class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+  >
+    Guardar
+  </button>
+</form>
+{% endblock %}

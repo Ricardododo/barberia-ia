@@ -125,7 +125,9 @@ def get_day_schedule(
         day=day,
         staff=staff,
         hours=repository.get_hours(session, staff_ids),
-        appointments=repository.get_appointments_range(session, day, day),
+        appointments=repository.get_appointments_range(
+            session, day, day, staff_id=staff_id
+        ),
         time_offs=repository.get_time_offs(session, staff_ids, day, day),
     )
 
@@ -220,6 +222,26 @@ def cancel_booking(session: Session, *, booking_code: str, phone: str) -> Appoin
     if appointment.status == "cancelled":
         raise InvalidBooking("La cita ya estaba cancelada")
     appointment.status = "cancelled"
+    _flush_or_raise(session)
+    return appointment
+
+
+def update_appointment_status(
+    session: Session, booking_code: str, status: str
+) -> Appointment:
+    """Marca una cita como completada, no presentada o de nuevo reservada.
+
+    La usa el panel del Dueño para que las métricas reflejen la realidad.
+    Una cita cancelada no se toca aquí (la cancelación verifica identidad).
+    """
+    if status not in ("booked", "completed", "no_show"):
+        raise InvalidBooking("Estado de cita no válido")
+    appointment = get_appointment(session, booking_code)
+    if appointment.status == "cancelled":
+        raise InvalidBooking("Una cita cancelada no se puede modificar")
+    if appointment.status == status:
+        return appointment
+    appointment.status = status
     _flush_or_raise(session)
     return appointment
 

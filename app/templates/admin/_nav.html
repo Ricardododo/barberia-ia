@@ -1,0 +1,32 @@
+<nav class="flex flex-wrap items-center gap-4 text-sm">
+  <a
+    href="/admin/agenda"
+    class="{{ 'font-medium text-blue-600' if active == 'agenda' else 'text-slate-600 hover:text-blue-600' }}"
+    >Agenda</a
+  >
+  <a
+    href="/admin/servicios"
+    class="{{ 'font-medium text-blue-600' if active == 'servicios' else 'text-slate-600 hover:text-blue-600' }}"
+    >Servicios</a
+  >
+  <a
+    href="/admin/barberos"
+    class="{{ 'font-medium text-blue-600' if active == 'barberos' else 'text-slate-600 hover:text-blue-600' }}"
+    >Barberos</a
+  >
+  <a
+    href="/admin/horarios"
+    class="{{ 'font-medium text-blue-600' if active == 'horarios' else 'text-slate-600 hover:text-blue-600' }}"
+    >Horarios</a
+  >
+  <a
+    href="/admin/metricas"
+    class="{{ 'font-medium text-blue-600' if active == 'metricas' else 'text-slate-600 hover:text-blue-600' }}"
+    >Métricas</a
+  >
+  <form action="/admin/logout" method="post" class="ml-auto">
+    <button type="submit" class="text-slate-600 hover:text-red-600">
+      Salir
+    </button>
+  </form>
+</nav>
