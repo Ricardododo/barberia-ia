@@ -1,1 +1,1 @@
-"""Voz en el navegador con Vapi (fase 6)."""
+"""Voz (navegador y teléfono) con Vapi (fases 6 y 7)."""

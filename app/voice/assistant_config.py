@@ -1,13 +1,15 @@
-"""Configuración reproducible del asistente de voz de Vapi (fase 6).
+"""Configuración reproducible de los asistentes de Vapi (fases 6 y 7).
 
-Genera el JSON del asistente que se crea en Vapi: primer mensaje con el
+Genera el JSON de un asistente que se crea en Vapi: primer mensaje con el
 aviso de IA, prompt con las reglas, las 6 herramientas (las mismas del chat
-y WhatsApp) y el Server URL del webhook con su credencial.
+y WhatsApp) y el Server URL del webhook con su credencial. Hay dos variantes:
+`voice` (voz desde el navegador) y `phone` (llamadas entrantes de teléfono).
 
 Uso sin crear nada (imprime el JSON para copiarlo en el panel de Vapi):
 
     python -m app.voice.assistant_config \\
-        --server-url https://<host>/webhooks/vapi --credential-id cred_xxx
+        --server-url https://<host>/webhooks/vapi --credential-id cred_xxx \\
+        --channel phone
 
 Uso creando el asistente con la API de Vapi (necesita `VAPI_API_KEY` en el
 entorno; es una clave privada de configuración y no la usa la app):
@@ -35,6 +37,25 @@ FIRST_MESSAGE = (
     "Hola, soy la asistente virtual de Barbería Norte. Te aviso de que soy "
     "una IA, no una persona. ¿Quieres reservar, cambiar o cancelar una cita?"
 )
+PHONE_FIRST_MESSAGE = (
+    "Hola, soy la asistente virtual de Barbería Norte. Te aviso de que soy "
+    "una IA, no una persona. ¿En qué puedo ayudarte? Puedo reservar, cambiar "
+    "o cancelar una cita."
+)
+
+# Variante del asistente según el canal de voz.
+CHANNEL_SPECS: dict[str, dict[str, str]] = {
+    "voice": {
+        "name": "Barbería Norte · Voz web",
+        "first_message": FIRST_MESSAGE,
+        "prompt": prompts.VOICE_SYSTEM_PROMPT,
+    },
+    "phone": {
+        "name": "Barbería Norte · Teléfono",
+        "first_message": PHONE_FIRST_MESSAGE,
+        "prompt": prompts.PHONE_SYSTEM_PROMPT,
+    },
+}
 
 # Modelo rápido y barato; se puede cambiar luego en el panel de Vapi.
 VOICE_MODEL = "gpt-6-luna"
@@ -60,8 +81,17 @@ def build_assistant_config(
     server_url: str,
     credential_id: str,
     max_call_seconds: int | None = None,
+    channel: str = "voice",
 ) -> dict[str, Any]:
-    """Payload para crear el asistente en Vapi (panel o API)."""
+    """Payload para crear un asistente en Vapi (panel o API).
+
+    `channel` es `voice` (navegador) o `phone` (llamadas entrantes); ambos
+    comparten herramientas, Server URL y límites, pero cambian el saludo y
+    el prompt (en teléfono se usa `{{customer.number}}` como caller ID).
+    """
+    spec = CHANNEL_SPECS.get(channel)
+    if spec is None:
+        raise ValueError(f"Canal no válido: {channel} (usa 'voice' o 'phone')")
     url = (server_url or "").strip()
     credential = (credential_id or "").strip()
     if not url.startswith("https://"):
@@ -80,15 +110,15 @@ def build_assistant_config(
         else max_call_seconds
     )
     return {
-        "name": "Barbería Norte · Voz web",
-        "firstMessage": FIRST_MESSAGE,
+        "name": spec["name"],
+        "firstMessage": spec["first_message"],
         "firstMessageInterruptionsEnabled": True,
         "maxDurationSeconds": seconds,
         "model": {
             "provider": "openai",
             "model": VOICE_MODEL,
             "reasoningEffort": "none",
-            "messages": [{"role": "system", "content": prompts.VOICE_SYSTEM_PROMPT}],
+            "messages": [{"role": "system", "content": spec["prompt"]}],
             "tools": build_tools(),
         },
         # Solo interesan los tool-calls; el resto de eventos se ignoran.
@@ -116,7 +146,10 @@ def create_assistant(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Genera (o crea) el asistente de voz de Barbería Norte en Vapi."
+        description=(
+            "Genera (o crea) el asistente de voz web o de teléfono de "
+            "Barbería Norte en Vapi."
+        )
     )
     parser.add_argument(
         "--server-url",
@@ -135,6 +168,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Duración máxima de llamada (por defecto VAPI_MAX_CALL_SECONDS)",
     )
     parser.add_argument(
+        "--channel",
+        choices=sorted(CHANNEL_SPECS),
+        default="voice",
+        help="voice: navegador (por defecto) · phone: llamadas entrantes",
+    )
+    parser.add_argument(
         "--create",
         action="store_true",
         help="Crea el asistente con VAPI_API_KEY en lugar de solo imprimir el JSON",
@@ -146,6 +185,7 @@ def main(argv: list[str] | None = None) -> int:
             server_url=args.server_url,
             credential_id=args.credential_id,
             max_call_seconds=args.max_call_seconds,
+            channel=args.channel,
         )
     except ValueError as exc:
         parser.error(str(exc))
