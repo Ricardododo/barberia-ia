@@ -108,15 +108,18 @@ class ChatAgent:
         *,
         model: str,
         max_tokens: int = 1024,
+        channel: str = "chat",
     ) -> None:
         self._client = client
         self.store = store
         self.model = model
         self.max_tokens = max_tokens
+        self.channel = channel
 
     def reply(self, *, chat_id: str, user_text: str, session: Session) -> str:
         conversation = self.store.get(chat_id)
         start = len(conversation.messages)
+        first_turn = start == 0
         conversation.messages.append({"role": "user", "content": user_text})
         try:
             reply = self._run_turn(conversation, user_text=user_text, session=session)
@@ -124,6 +127,12 @@ class ChatAgent:
             # No dejamos a medias la vuelta fallida en el historial.
             del conversation.messages[start:]
             raise
+        if self.channel == "whatsapp" and first_turn:
+            # En la web el aviso de IA está en la página; en WhatsApp no hay
+            # página, así que lo anteponemos a la primera respuesta (regla 6).
+            reply = (
+                f"Hola, soy la asistente virtual de Barbería Norte (una IA).\n\n{reply}"
+            )
         self.store.record(chat_id, user_text=user_text, reply=reply)
         return reply
 
@@ -164,6 +173,7 @@ class ChatAgent:
                     block.input or {},
                     session=session,
                     last_user_text=user_text,
+                    channel=self.channel,
                 )
                 results.append(
                     {
@@ -247,8 +257,8 @@ def build_client():
     )
 
 
-def get_agent() -> ChatAgent | None:
-    """Dependencia de FastAPI: agente listo, o None si falta la clave."""
+def build_agent(*, channel: str = "chat") -> ChatAgent | None:
+    """Agente para un canal (web o WhatsApp), o None si falta la clave."""
     client = build_client()
     if client is None:
         return None
@@ -258,4 +268,10 @@ def get_agent() -> ChatAgent | None:
         get_store(),
         model=settings.anthropic_model,
         max_tokens=settings.anthropic_max_tokens,
+        channel=channel,
     )
+
+
+def get_agent() -> ChatAgent | None:
+    """Dependencia de FastAPI: agente listo, o None si falta la clave."""
+    return build_agent()
