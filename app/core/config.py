@@ -40,6 +40,19 @@ class Settings(BaseSettings):
     chat_max_messages: int = 40
     chat_history_ttl: int = 3600  # segundos (1 hora)
 
+    # WhatsApp Cloud API (fase 5): credenciales solo en .env, nunca en el repo.
+    # Sin app secret no se acepta ningún webhook (fail closed); el verify
+    # token es el que escribimos en el panel de Meta para el handshake.
+    whatsapp_verify_token: str = ""
+    whatsapp_app_secret: str = ""
+    whatsapp_access_token: str = ""
+    whatsapp_phone_number_id: str = ""
+    whatsapp_api_version: str = "v27.0"
+    whatsapp_timeout: float = 10.0
+    # Deduplicación de mensajes entrantes (Meta reintenta hasta 7 días).
+    whatsapp_dedupe_ttl: int = 86400  # 24 horas
+    whatsapp_dedupe_max: int = 5000
+
 
 @lru_cache
 def get_settings() -> Settings:
