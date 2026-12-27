@@ -3,15 +3,7 @@
 {% block content %}
 <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
   <h1 class="text-2xl font-bold text-slate-900">Servicios</h1>
-  <nav class="flex items-center gap-4 text-sm">
-    <a href="/admin/agenda" class="text-slate-600 hover:text-blue-600">Agenda</a>
-    <a href="/admin/servicios" class="font-medium text-blue-600">Servicios</a>
-    <form action="/admin/logout" method="post">
-      <button type="submit" class="text-slate-600 hover:text-red-600">
-        Salir
-      </button>
-    </form>
-  </nav>
+  {% set active = 'servicios' %} {% include "admin/_nav.html" %}
 </div>
 
 {% if message %}

@@ -22,17 +22,25 @@ SERVICES = [
     ("Corte de pelo", 30, 1800),
     ("Corte + barba", 45, 2600),
     ("Barba", 20, 1200),
-    ("Afeitado clasico", 30, 2000),
+    ("Afeitado clásico", 30, 2000),
     ("Corte infantil", 20, 1300),
 ]
 
-STAFF = ["Mateo Ruiz", "Ivan Gomez", "Ruben Soto"]
+STAFF = ["Mateo Ruiz", "Iván Gómez", "Rubén Soto"]
 
 CUSTOMERS = [
-    ("Lucia Fernandez", "+34600111222", "lucia@example.com"),
+    ("Lucía Fernández", "+34600111222", "lucia@example.com"),
     ("Carlos Mendoza", "+34600333444", None),
-    ("Marta Lopez", "+34600555666", "marta@example.com"),
+    ("Marta López", "+34600555666", "marta@example.com"),
 ]
+
+# Nombres del seed de fases anteriores (sin tildes): se normalizan antes de
+# buscar o crear para que una base de datos existente no acabe con duplicados.
+LEGACY_RENAMES = {
+    Service: [("Afeitado clasico", "Afeitado clásico")],
+    Staff: [("Ivan Gomez", "Iván Gómez"), ("Ruben Soto", "Rubén Soto")],
+    Customer: [("Lucia Fernandez", "Lucía Fernández"), ("Marta Lopez", "Marta López")],
+}
 
 # Lunes a viernes: 9:00-14:00 y 17:00-21:00; sabados: 9:00-15:00.
 WEEKDAY_HOURS = [
@@ -60,11 +68,28 @@ def _next_business_day(start: date) -> date:
     return current
 
 
+def _rename_legacy_seed_rows(session: Session) -> None:
+    """Pasa los nombres antiguos del seed a los actuales sin duplicar filas."""
+    for model, pairs in LEGACY_RENAMES.items():
+        for old, new in pairs:
+            row = session.execute(
+                select(model).where(model.name == old)
+            ).scalar_one_or_none()
+            if row is None:
+                continue
+            exists = session.execute(select(model.id).where(model.name == new)).first()
+            if exists is not None:
+                continue
+            row.name = new
+            session.flush()
+
+
 def run(session: Session | None = None) -> None:
     owns_session = session is None
     if owns_session:
         session = SessionLocal()
     try:
+        _rename_legacy_seed_rows(session)
         _get_or_create(
             session,
             ShopSettings,
@@ -125,7 +150,8 @@ def run(session: Session | None = None) -> None:
         def local_instant(day: date, hour: int, minute: int) -> datetime:
             return to_utc(datetime.combine(day, time(hour, minute)))
 
-        # Citas de ejemplo: sin solapes por barbero.
+        # Citas de ejemplo: sin solapes por barbero. Incluye todos los estados
+        # y canales para que la demo y las métricas del panel luzcan.
         appointments = [
             (
                 "SEED01",
@@ -152,7 +178,7 @@ def run(session: Session | None = None) -> None:
             (
                 "SEED03",
                 STAFF[2],
-                "Afeitado clasico",
+                "Afeitado clásico",
                 CUSTOMERS[2][1],
                 first_day,
                 12,
@@ -169,6 +195,39 @@ def run(session: Session | None = None) -> None:
                 18,
                 0,
                 "cancelled",
+                "whatsapp",
+            ),
+            (
+                "SEED05",
+                STAFF[1],
+                "Corte de pelo",
+                CUSTOMERS[1][1],
+                second_day,
+                10,
+                0,
+                "completed",
+                "voice",
+            ),
+            (
+                "SEED06",
+                STAFF[2],
+                "Barba",
+                CUSTOMERS[2][1],
+                second_day,
+                11,
+                30,
+                "no_show",
+                "web",
+            ),
+            (
+                "SEED07",
+                STAFF[0],
+                "Corte de pelo",
+                CUSTOMERS[0][1],
+                second_day,
+                17,
+                0,
+                "booked",
                 "whatsapp",
             ),
         ]

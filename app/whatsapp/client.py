@@ -1,12 +1,14 @@
-"""Envío de mensajes de texto por la WhatsApp Cloud API (Graph API).
+"""Envío de mensajes por la WhatsApp Cloud API (Graph API).
 
-Solo se usa dentro de la ventana de atención de 24 h que abre cada mensaje
-del cliente. Fuera de esa ventana Meta exige plantillas aprobadas (fase 8).
+`send_text` solo se usa dentro de la ventana de atención de 24 h que abre
+cada mensaje del cliente. Fuera de esa ventana Meta exige plantillas
+aprobadas: `send_template` las usa para los recordatorios (fase 8).
 """
 
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 
 import httpx
 
@@ -52,26 +54,55 @@ class WhatsAppClient:
                 "type": "text",
                 "text": {"preview_url": False, "body": chunk},
             }
-            if _is_bsuid(to):
-                # Usuarios con nombre de usuario: Meta los identifica por BSUID.
-                payload["recipient"] = to
-            else:
-                payload["to"] = to
-            response = self._http.post(
-                self.url,
-                headers={"Authorization": f"Bearer {self._access_token}"},
-                json=payload,
-            )
-            response.raise_for_status()
-            data = response.json()
-            messages = data.get("messages") or []
-            if messages:
-                last_id = messages[0].get("id")
+            _put_recipient(payload, to)
+            last_id = self._send(payload) or last_id
         return last_id
+
+    def send_template(
+        self,
+        to: str,
+        *,
+        name: str,
+        language: str = "es",
+        body_params: Sequence[str] = (),
+    ) -> str | None:
+        """Envía una plantilla aprobada (obligatoria fuera de la ventana 24 h)."""
+        parameters = [{"type": "text", "text": str(value)} for value in body_params]
+        template: dict = {"name": name, "language": {"code": language}}
+        if parameters:
+            template["components"] = [{"type": "body", "parameters": parameters}]
+        payload: dict = {
+            "messaging_product": "whatsapp",
+            "type": "template",
+            "template": template,
+        }
+        _put_recipient(payload, to)
+        return self._send(payload)
+
+    def _send(self, payload: dict) -> str | None:
+        response = self._http.post(
+            self.url,
+            headers={"Authorization": f"Bearer {self._access_token}"},
+            json=payload,
+        )
+        response.raise_for_status()
+        data = response.json()
+        messages = data.get("messages") or []
+        if messages:
+            return messages[0].get("id")
+        return None
 
     def close(self) -> None:
         if self._owns_http:
             self._http.close()
+
+
+def _put_recipient(payload: dict, to: str) -> None:
+    """Meta identifica por BSUID a usuarios con nombre de usuario."""
+    if _is_bsuid(to):
+        payload["recipient"] = to
+    else:
+        payload["to"] = to
 
 
 def _is_bsuid(value: str) -> bool:

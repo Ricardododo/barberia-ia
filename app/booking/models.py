@@ -63,6 +63,10 @@ class Appointment(Base):
         default=lambda: datetime.now(UTC),
         onupdate=lambda: datetime.now(UTC),
     )
+    # Fecha (UTC) en la que se envió el recordatorio; None si aún no se envió.
+    reminder_sent_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     __table_args__ = (
         CheckConstraint("ends_at > starts_at", name="ck_appointments_range"),
@@ -84,6 +88,7 @@ class Appointment(Base):
         ),
         Index("ix_appointments_staff_starts_at", "staff_id", "starts_at"),
         Index("ix_appointments_starts_at", "starts_at"),
+        Index("ix_appointments_status_starts_at", "status", "starts_at"),
     )
 
     customer: Mapped[Customer] = relationship()

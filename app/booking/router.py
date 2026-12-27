@@ -13,6 +13,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
+from app.automation import notifications
 from app.booking import service
 from app.booking.availability import group_by_start
 from app.booking.schemas import BookingIn, PhoneIn, parse_slot
@@ -242,6 +243,7 @@ def reservar_submit(
         )
 
     session.commit()
+    notifications.notify_booking_event(appointment, "confirmation")
     return RedirectResponse(
         f"/confirmacion/{appointment.booking_code}", status_code=303
     )
@@ -303,7 +305,7 @@ def cita_cambiar(
     try:
         phone_v = PhoneIn(phone=phone).phone
         starts_staff, starts_at = parse_slot(slot)
-        service.reschedule_booking(
+        appointment = service.reschedule_booking(
             session,
             booking_code=code,
             phone=phone_v,
@@ -328,6 +330,7 @@ def cita_cambiar(
         )
 
     session.commit()
+    notifications.notify_booking_event(appointment, "reschedule")
     return RedirectResponse(f"/confirmacion/{code}", status_code=303)
 
 
@@ -340,7 +343,7 @@ def cita_cancelar(
 ):
     try:
         phone_v = PhoneIn(phone=phone).phone
-        service.cancel_booking(session, booking_code=code, phone=phone_v)
+        appointment = service.cancel_booking(session, booking_code=code, phone=phone_v)
     except ValidationError:
         return _render_cita_form(
             request, code=code, error="Teléfono no válido", status=422
@@ -359,4 +362,5 @@ def cita_cancelar(
         )
 
     session.commit()
+    notifications.notify_booking_event(appointment, "cancellation")
     return RedirectResponse(f"/confirmacion/{code}", status_code=303)

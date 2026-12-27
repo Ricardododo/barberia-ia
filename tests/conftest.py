@@ -6,6 +6,7 @@ pytest crea la si no existe, aplica las migraciones desde cero y vacía las
 tablas entre pruebas.
 """
 
+import os
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,12 @@ from sqlalchemy.orm import sessionmaker
 
 from app.core.config import get_settings
 from app.core.db import Base
+
+# Aunque exista un .env local con claves reales, las pruebas nunca envían
+# emails ni arrancan el planificador de recordatorios.
+os.environ.setdefault("RESEND_API_KEY", "")
+os.environ.setdefault("REMINDER_SCHEDULER_ENABLED", "false")
+os.environ.setdefault("WHATSAPP_REMINDER_TEMPLATE", "")
 
 ROOT = Path(__file__).resolve().parents[1]
 

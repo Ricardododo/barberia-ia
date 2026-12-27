@@ -66,6 +66,22 @@ class Settings(BaseSettings):
     vapi_rate_limit: int = 60
     vapi_rate_window: int = 600  # segundos (10 minutos)
 
+    # Emails transaccionales con Resend (fase 8): la clave NUNCA va al repo.
+    # Sin RESEND_API_KEY (o sin EMAIL_FROM) los emails se omiten sin romper.
+    resend_api_key: str = ""
+    email_from: str = "Barbería Norte <reservas@example.com>"
+    email_timeout: float = 10.0
+
+    # Recordatorios (fase 8): ventana antes de la cita y planificador.
+    reminder_hours_before: int = 24
+    reminder_scheduler_enabled: bool = False
+    reminder_interval_minutes: int = 15
+
+    # Plantilla aprobada de WhatsApp para recordatorios fuera de la ventana
+    # de 24 h. Si está vacía, el recordatorio solo se intenta por email.
+    whatsapp_reminder_template: str = ""
+    whatsapp_reminder_lang: str = "es"
+
 
 @lru_cache
 def get_settings() -> Settings:

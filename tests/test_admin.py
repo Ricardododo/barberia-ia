@@ -1,13 +1,14 @@
-"""Pruebas del panel admin (fase 3): login, agenda por barbero y servicios."""
+"""Pruebas del panel admin (fase 3 y pulido de la fase 8)."""
 
-from datetime import date, datetime
+from datetime import date, datetime, time
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import sessionmaker
 
-from app.catalog.models import Service, TimeOff
+from app.booking.models import Appointment, ShopSettings
+from app.catalog.models import Service, Staff, TimeOff, WorkingHours
 from app.core.config import get_settings
 from app.core.db import get_session
 from app.core.time import to_utc
@@ -76,6 +77,19 @@ def _service_count(session) -> int:
         ("post", "/admin/servicios"),
         ("post", "/admin/servicios/1"),
         ("post", "/admin/servicios/1/toggle"),
+        ("post", "/admin/citas/ABC/estado"),
+        ("get", "/admin/barberos"),
+        ("post", "/admin/barberos"),
+        ("post", "/admin/barberos/1"),
+        ("post", "/admin/barberos/1/toggle"),
+        ("post", "/admin/barberos/1/servicios"),
+        ("get", "/admin/horarios"),
+        ("post", "/admin/horarios"),
+        ("post", "/admin/horarios/1/eliminar"),
+        ("post", "/admin/bloqueos"),
+        ("post", "/admin/bloqueos/1/eliminar"),
+        ("post", "/admin/ajustes/huecos"),
+        ("get", "/admin/metricas"),
     ],
 )
 def test_admin_routes_require_login(client, method, path):
@@ -300,3 +314,364 @@ def test_toggle_unknown_service_shows_404(client, session):
     _login_ok(client)
     response = client.post("/admin/servicios/999/toggle", follow_redirects=False)
     assert response.status_code == 404
+
+
+# --- Barberos ---------------------------------------------------------------
+
+
+def test_staff_management_flow(client, session):
+    _login_ok(client)
+
+    created = client.post(
+        "/admin/barberos", data={"name": "Nuevo Barbero"}, follow_redirects=False
+    )
+    assert created.status_code == 303
+    person = session.scalars(select(Staff)).one()
+    assert person.name == "Nuevo Barbero"
+    assert person.is_active
+    assert "Nuevo Barbero" in client.get("/admin/barberos").text
+
+    updated = client.post(
+        f"/admin/barberos/{person.id}",
+        data={"name": "Otro Nombre"},
+        follow_redirects=False,
+    )
+    assert updated.status_code == 303
+    session.expire_all()
+    assert session.get(Staff, person.id).name == "Otro Nombre"
+
+    cut = create_service(session, name="Corte de pelo")
+    beard = create_service(session, name="Barba")
+    session.commit()
+    assigned = client.post(
+        f"/admin/barberos/{person.id}/servicios",
+        data={"service_ids": [str(cut.id), str(beard.id)]},
+        follow_redirects=False,
+    )
+    assert assigned.status_code == 303
+    session.expire_all()
+    assert {item.id for item in session.get(Staff, person.id).services} == {
+        cut.id,
+        beard.id,
+    }
+
+    cleared = client.post(
+        f"/admin/barberos/{person.id}/servicios", data={}, follow_redirects=False
+    )
+    assert cleared.status_code == 303
+    session.expire_all()
+    assert session.get(Staff, person.id).services == []
+
+    toggled = client.post(f"/admin/barberos/{person.id}/toggle", follow_redirects=False)
+    assert toggled.status_code == 303
+    session.expire_all()
+    assert session.get(Staff, person.id).is_active is False
+    assert "Inactivo" in client.get("/admin/barberos").text
+
+
+@pytest.mark.parametrize("name", ["", "   ", "x" * 81])
+def test_invalid_staff_name_is_rejected(client, session, name):
+    _login_ok(client)
+    response = client.post(
+        "/admin/barberos", data={"name": name}, follow_redirects=False
+    )
+    assert response.status_code == 422
+    assert session.execute(select(func.count()).select_from(Staff)).scalar() == 0
+
+
+def test_duplicate_staff_name_is_rejected(client, session):
+    create_staff(session, name="Mateo Ruiz")
+    session.commit()
+    _login_ok(client)
+    response = client.post(
+        "/admin/barberos", data={"name": "mateo ruiz"}, follow_redirects=False
+    )
+    assert response.status_code == 422
+    assert "Ya existe" in response.text
+    assert session.execute(select(func.count()).select_from(Staff)).scalar() == 1
+
+
+def test_edit_unknown_staff_returns_404(client):
+    _login_ok(client)
+    response = client.post(
+        "/admin/barberos/999", data={"name": "Nadie"}, follow_redirects=False
+    )
+    assert response.status_code == 404
+
+
+# --- Horarios, bloqueos y granularidad --------------------------------------
+
+
+def test_working_hours_add_and_delete(client, session):
+    person = create_staff(session, name="Mateo Ruiz")
+    session.commit()
+    _login_ok(client)
+
+    added = client.post(
+        "/admin/horarios",
+        data={
+            "staff_id": str(person.id),
+            "day_of_week": "0",
+            "start": "09:00",
+            "end": "14:00",
+        },
+        follow_redirects=False,
+    )
+    assert added.status_code == 303
+    assert added.headers["location"] == f"/admin/horarios?barbero={person.id}"
+    rows = list(session.scalars(select(WorkingHours)))
+    assert len(rows) == 1
+    assert rows[0].day_of_week == 0
+    assert rows[0].start_time == time(9, 0)
+    assert rows[0].end_time == time(14, 0)
+
+    page = client.get("/admin/horarios", params={"barbero": person.id})
+    assert "09:00" in page.text
+    assert "Lunes" in page.text
+
+    # Solapado, invertido o con hora inválida: 422 y no se guarda.
+    for start, end in [("10:00", "12:00"), ("15:00", "14:00"), ("abc", "14:00")]:
+        bad = client.post(
+            "/admin/horarios",
+            data={
+                "staff_id": str(person.id),
+                "day_of_week": "0",
+                "start": start,
+                "end": end,
+            },
+            follow_redirects=False,
+        )
+        assert bad.status_code == 422
+    assert len(list(session.scalars(select(WorkingHours)))) == 1
+
+    removed = client.post(
+        f"/admin/horarios/{rows[0].id}/eliminar",
+        data={"staff_id": str(person.id)},
+        follow_redirects=False,
+    )
+    assert removed.status_code == 303
+    assert list(session.scalars(select(WorkingHours))) == []
+
+
+def test_working_hours_unknown_staff_returns_404(client):
+    _login_ok(client)
+    response = client.post(
+        "/admin/horarios",
+        data={
+            "staff_id": "999",
+            "day_of_week": "0",
+            "start": "09:00",
+            "end": "14:00",
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 404
+
+
+def test_time_off_add_and_delete(client, session):
+    person = create_staff(session, name="Rubén Soto")
+    session.commit()
+    _login_ok(client)
+
+    added = client.post(
+        "/admin/bloqueos",
+        data={
+            "staff_id": str(person.id),
+            "starts": "2027-06-03T09:00",
+            "ends": "2027-06-04T17:00",
+            "reason": "Vacaciones",
+        },
+        follow_redirects=False,
+    )
+    assert added.status_code == 303
+    off = session.scalars(select(TimeOff)).one()
+    assert off.starts_at == to_utc(datetime(2027, 6, 3, 9, 0))
+    assert off.ends_at == to_utc(datetime(2027, 6, 4, 17, 0))
+    assert off.reason == "Vacaciones"
+    assert (
+        "Vacaciones"
+        in client.get("/admin/horarios", params={"barbero": person.id}).text
+    )
+
+    for starts, ends in [
+        ("2027-06-04T09:00", "2027-06-03T09:00"),
+        ("no-es-fecha", "2027-06-03T09:00"),
+    ]:
+        bad = client.post(
+            "/admin/bloqueos",
+            data={
+                "staff_id": str(person.id),
+                "starts": starts,
+                "ends": ends,
+                "reason": "x",
+            },
+            follow_redirects=False,
+        )
+        assert bad.status_code == 422
+    assert len(list(session.scalars(select(TimeOff)))) == 1
+
+    removed = client.post(
+        f"/admin/bloqueos/{off.id}/eliminar",
+        data={"staff_id": str(person.id)},
+        follow_redirects=False,
+    )
+    assert removed.status_code == 303
+    assert list(session.scalars(select(TimeOff))) == []
+
+
+def test_slot_minutes_update_and_validation(client, session):
+    ensure_settings(session, slot_minutes=30)
+    session.commit()
+    _login_ok(client)
+
+    updated = client.post(
+        "/admin/ajustes/huecos",
+        data={"slot_minutes": "15"},
+        follow_redirects=False,
+    )
+    assert updated.status_code == 303
+    session.expire_all()
+    assert session.get(ShopSettings, 1).slot_minutes == 15
+
+    for bad_value in ("0", "999"):
+        bad = client.post(
+            "/admin/ajustes/huecos",
+            data={"slot_minutes": bad_value},
+            follow_redirects=False,
+        )
+        assert bad.status_code == 422
+    session.expire_all()
+    assert session.get(ShopSettings, 1).slot_minutes == 15
+
+
+# --- Estados de cita y métricas ---------------------------------------------
+
+
+def test_appointment_status_flow_and_agenda_page(client, session):
+    ensure_settings(session)
+    cut = create_service(session, name="Corte de pelo", duration=30)
+    barber = create_staff(session, name="Mateo Ruiz", services=(cut,))
+    set_business_hours(session, barber)
+    add_appointment(
+        session,
+        staff=barber,
+        service=cut,
+        starts_local=datetime(2027, 6, 3, 10, 0),
+        code="EST001",
+    )
+    add_appointment(
+        session,
+        staff=barber,
+        service=cut,
+        starts_local=datetime(2027, 6, 3, 11, 0),
+        code="EST002",
+        status="cancelled",
+    )
+    session.commit()
+    _login_ok(client)
+
+    done = client.post(
+        "/admin/citas/EST001/estado",
+        data={"status": "completed"},
+        follow_redirects=False,
+    )
+    assert done.status_code == 303
+    assert done.headers["location"] == "/admin/agenda?fecha=2027-06-03"
+    session.expire_all()
+    assert (
+        session.scalars(select(Appointment).where(Appointment.booking_code == "EST001"))
+        .one()
+        .status
+        == "completed"
+    )
+
+    missed = client.post(
+        "/admin/citas/EST001/estado",
+        data={"status": "no_show"},
+        follow_redirects=False,
+    )
+    assert missed.status_code == 303
+    session.expire_all()
+    assert (
+        session.scalars(select(Appointment).where(Appointment.booking_code == "EST001"))
+        .one()
+        .status
+        == "no_show"
+    )
+
+    back = client.post(
+        "/admin/citas/EST001/estado",
+        data={"status": "booked"},
+        follow_redirects=False,
+    )
+    assert back.status_code == 303
+    session.expire_all()
+    assert (
+        session.scalars(select(Appointment).where(Appointment.booking_code == "EST001"))
+        .one()
+        .status
+        == "booked"
+    )
+
+    invalid = client.post(
+        "/admin/citas/EST001/estado",
+        data={"status": "inventado"},
+        follow_redirects=False,
+    )
+    assert invalid.status_code == 422
+
+    cancelled = client.post(
+        "/admin/citas/EST002/estado",
+        data={"status": "completed"},
+        follow_redirects=False,
+    )
+    assert cancelled.status_code == 422
+
+    missing = client.post(
+        "/admin/citas/NOPE/estado",
+        data={"status": "completed"},
+        follow_redirects=False,
+    )
+    assert missing.status_code == 404
+
+    page = client.get("/admin/agenda", params={"fecha": "2027-06-03"})
+    assert page.status_code == 200
+    assert "Citas del día" in page.text
+    assert "EST001" in page.text
+    assert "Cancelada" in page.text
+
+
+def test_metrics_page_shows_real_data(client, session):
+    ensure_settings(session)
+    cut = create_service(session, name="Corte de pelo", duration=30, price=2500)
+    barber = create_staff(session, name="Mateo Ruiz", services=(cut,))
+    set_business_hours(session, barber)
+    add_appointment(
+        session,
+        staff=barber,
+        service=cut,
+        starts_local=datetime(2027, 6, 3, 10, 0),
+        code="MET001",
+        status="completed",
+        channel="voice",
+    )
+    add_appointment(
+        session,
+        staff=barber,
+        service=cut,
+        starts_local=datetime(2027, 6, 3, 11, 0),
+        code="MET002",
+        status="booked",
+        channel="phone",
+    )
+    session.commit()
+    _login_ok(client)
+
+    page = client.get("/admin/metricas")
+    assert page.status_code == 200
+    assert "Métricas" in page.text
+    assert "25.00" in page.text
+    assert "Completadas" in page.text
+    assert "Teléfono" in page.text
+    assert "MET002" in page.text
+    assert "Ocupación" in page.text
