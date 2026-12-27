@@ -16,7 +16,7 @@ from app.whatsapp.router import router as whatsapp_router
 
 settings = get_settings()
 
-app = FastAPI(title="Barbería Norte API", version="0.6.0")
+app = FastAPI(title="Barbería Norte API", version="0.7.0")
 
 # Cookie de sesión firmada para el panel admin (8 h por defecto).
 app.add_middleware(

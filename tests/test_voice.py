@@ -1,8 +1,9 @@
-"""Pruebas de la voz en el navegador (fase 6) con eventos Vapi simulados.
+"""Pruebas de voz y teléfono (fases 6 y 7) con eventos Vapi simulados.
 
-No se llama a Vapi ni a Anthropic: se firma con el secreto compartido de
-prueba, se envían eventos `tool-calls` como los de Vapi y se comprueba que
-las herramientas usan la agenda real y guardan la cita con canal `voice`.
+No se llama a Vapi, a Twilio ni a Anthropic: se firma con el secreto
+compartido de prueba, se envían eventos `tool-calls` como los de Vapi y se
+comprueba que las herramientas usan la agenda real y guardan la cita con
+canal `voice` (navegador) o `phone` (llamada entrante).
 """
 
 import json
@@ -21,6 +22,7 @@ from app.core.time import to_local
 from app.main import app
 from app.voice.assistant_config import (
     FIRST_MESSAGE,
+    PHONE_FIRST_MESSAGE,
     build_assistant_config,
     create_assistant,
 )
@@ -31,6 +33,8 @@ from app.voice.service import (
     FALLBACK_INTERNAL,
     FALLBACK_RATE,
     VapiProcessor,
+    caller_number,
+    channel_for_call,
     extract_tool_calls,
     last_user_text,
     verify_secret,
@@ -74,23 +78,26 @@ def vapi_event(
     user_text: str | None = "Sí",
     started_at: str | None = None,
     extra_messages: list[dict] | None = None,
+    call_type: str = "webCall",
+    customer: dict | None = None,
 ) -> dict:
     """Evento `tool-calls` de Vapi con llamada, herramienta y transcripción."""
     messages = list(extra_messages or [])
     if user_text is not None:
         messages.append({"role": "user", "message": user_text})
-    return {
-        "message": {
-            "type": "tool-calls",
-            "call": {
-                "id": call_id,
-                "type": "webCall",
-                "startedAt": started_at or datetime.now(UTC).isoformat(),
-            },
-            "toolCallList": list(calls),
-            "artifact": {"messages": messages},
-        }
+    message: dict = {
+        "type": "tool-calls",
+        "call": {
+            "id": call_id,
+            "type": call_type,
+            "startedAt": started_at or datetime.now(UTC).isoformat(),
+        },
+        "toolCallList": list(calls),
+        "artifact": {"messages": messages},
     }
+    if customer is not None:
+        message["customer"] = customer
+    return {"message": message}
 
 
 def post(
@@ -727,3 +734,391 @@ def test_webhook_returns_internal_error_as_tool_error_http_200(
             {"toolCallId": "t2", "error": FALLBACK_INTERNAL},
         ]
     }
+
+
+# --- Teléfono entrante (fase 7) -----------------------------------------------
+
+
+def test_channel_for_call_and_caller_number():
+    assert channel_for_call({"call": {"type": "inboundPhoneCall"}}) == "phone"
+    assert channel_for_call({"call": {"type": "webCall"}}) == "voice"
+    assert channel_for_call({"call": {"type": "outboundPhoneCall"}}) == "voice"
+    assert channel_for_call({}) == "voice"
+    assert channel_for_call("no-es-dict") == "voice"
+
+    assert caller_number({"customer": {"number": "+34 600 111 222"}}) == "+34600111222"
+    assert (
+        caller_number({"call": {"customer": {"number": "600111222"}}}) == "+34600111222"
+    )
+    assert caller_number({"customer": {"number": "+34600111222"}}) == "+34600111222"
+    for hidden in ("anonymous", "Private", "restricted", "", None, "123"):
+        assert caller_number({"customer": {"number": hidden}}) == ""
+    assert caller_number({}) == ""
+    assert caller_number("no-es-dict") == ""
+
+
+def test_phone_booking_needs_confirmation_and_saves_phone_channel(
+    client, voice, session
+):
+    cut, barber = _seed_agenda(session)
+    voice()
+    booking_args = {
+        "service_id": cut.id,
+        "staff_id": barber.id,
+        "date": DAY,
+        "time": "10:00",
+        "name": "Lucía Fernández",
+        # Sin phone: en una llamada entrante vale el número del llamante.
+    }
+
+    blocked = post(
+        client,
+        vapi_event(
+            tool_call("t1", "create_booking", booking_args),
+            call_id="call-phone",
+            call_type="inboundPhoneCall",
+            customer={"number": "+34600111222"},
+            user_text="Quiero un corte el jueves a las 10",
+        ),
+    )
+    assert blocked.status_code == 200
+    assert "no ha confirmado" in blocked.json()["results"][0]["error"]
+    assert session.scalar(select(func.count()).select_from(Appointment)) == 0
+
+    confirmed = post(
+        client,
+        vapi_event(
+            tool_call("t2", "create_booking", booking_args),
+            call_id="call-phone",
+            call_type="inboundPhoneCall",
+            customer={"number": "+34600111222"},
+            user_text="Sí, reserva a las 10:00",
+        ),
+    )
+    assert confirmed.status_code == 200
+    result = confirmed.json()["results"][0]
+    assert "result" in result, result
+    assert "Cita creada con éxito" in result["result"]
+    assert "\n" not in result["result"]
+
+    session.expire_all()
+    appointment = session.scalars(select(Appointment)).one()
+    assert appointment.channel == "phone"
+    assert appointment.status == "booked"
+    assert appointment.customer.phone == "+34600111222"
+    assert appointment.staff_id == barber.id
+    assert to_local(appointment.starts_at) == datetime(2027, 6, 3, 10, 0)
+    assert appointment.booking_code in result["result"]
+
+
+def test_web_voice_booking_does_not_fill_phone_from_caller_id(client, voice, session):
+    cut, barber = _seed_agenda(session)
+    voice()
+    response = post(
+        client,
+        vapi_event(
+            tool_call(
+                "t1",
+                "create_booking",
+                {
+                    "service_id": cut.id,
+                    "staff_id": barber.id,
+                    "date": DAY,
+                    "time": "10:00",
+                    "name": "Lucía Fernández",
+                },
+            ),
+            call_type="webCall",
+            customer={"number": "+34600111222"},
+            user_text="Sí, reserva",
+        ),
+    )
+    assert response.status_code == 200
+    assert "Teléfono no válido" in response.json()["results"][0]["error"]
+    assert session.scalar(select(func.count()).select_from(Appointment)) == 0
+
+
+@pytest.mark.parametrize(
+    "customer", [None, {"number": "anonymous"}, {"number": ""}, {"number": "123"}]
+)
+def test_phone_booking_asks_phone_when_caller_id_is_hidden(
+    client, voice, session, customer
+):
+    cut, barber = _seed_agenda(session)
+    voice()
+    booking_args = {
+        "service_id": cut.id,
+        "staff_id": barber.id,
+        "date": DAY,
+        "time": "10:00",
+        "name": "Lucía Fernández",
+    }
+
+    failed = post(
+        client,
+        vapi_event(
+            tool_call("t1", "create_booking", booking_args),
+            call_id="call-hidden",
+            call_type="inboundPhoneCall",
+            customer=customer,
+            user_text="Sí, reserva",
+        ),
+    )
+    assert failed.status_code == 200
+    assert "Teléfono no válido" in failed.json()["results"][0]["error"]
+    assert session.scalar(select(func.count()).select_from(Appointment)) == 0
+
+    with_phone = {**booking_args, "phone": "600 222 333"}
+    success = post(
+        client,
+        vapi_event(
+            tool_call("t2", "create_booking", with_phone),
+            call_id="call-hidden",
+            call_type="inboundPhoneCall",
+            customer=customer,
+            user_text="Sí, mi teléfono es el 600 222 333",
+        ),
+    )
+    assert "result" in success.json()["results"][0]
+    session.expire_all()
+    appointment = session.scalars(select(Appointment)).one()
+    assert appointment.channel == "phone"
+    assert appointment.customer.phone == "+34600222333"
+
+
+def test_phone_caller_id_is_not_enough_to_cancel(client, voice, session):
+    cut, barber = _seed_agenda(session)
+    customer = create_customer(session, name="Lucía", phone="+34600111222")
+    appointment = add_appointment(
+        session,
+        staff=barber,
+        service=cut,
+        starts_local=datetime(2027, 6, 3, 10, 0),
+        code="ABC123",
+        customer=customer,
+    )
+    session.commit()
+    appointment_id = appointment.id
+    voice()
+
+    missing_phone = post(
+        client,
+        vapi_event(
+            tool_call("t1", "cancel_booking", {"booking_code": "ABC123"}),
+            call_id="call-phone",
+            call_type="inboundPhoneCall",
+            customer={"number": "+34600111222"},
+            user_text="Sí, cancela mi cita ABC123",
+        ),
+    )
+    assert missing_phone.status_code == 200
+    assert (
+        "Falta un dato obligatorio: phone"
+        in missing_phone.json()["results"][0]["error"]
+    )
+    session.expire_all()
+    assert session.get(Appointment, appointment_id).status == "booked"
+
+    wrong_phone = post(
+        client,
+        vapi_event(
+            tool_call(
+                "t2",
+                "cancel_booking",
+                {"booking_code": "ABC123", "phone": "600 000 000"},
+            ),
+            call_id="call-phone",
+            call_type="inboundPhoneCall",
+            customer={"number": "+34600111222"},
+            user_text="Sí, cancela mi cita ABC123",
+        ),
+    )
+    assert "El teléfono no coincide" in wrong_phone.json()["results"][0]["error"]
+    session.expire_all()
+    assert session.get(Appointment, appointment_id).status == "booked"
+
+    right = post(
+        client,
+        vapi_event(
+            tool_call(
+                "t3",
+                "cancel_booking",
+                {"booking_code": "ABC123", "phone": "600 111 222"},
+            ),
+            call_id="call-phone",
+            call_type="inboundPhoneCall",
+            customer={"number": "+34600111222"},
+            user_text="Sí, cancela mi cita ABC123",
+        ),
+    )
+    assert "cancelada" in right.json()["results"][0]["result"].lower()
+    session.expire_all()
+    assert session.get(Appointment, appointment_id).status == "cancelled"
+
+
+def test_phone_slot_taken_during_call_offers_alternatives(client, voice, session):
+    cut, barber = _seed_agenda(session)
+    voice()
+
+    availability = post(
+        client,
+        vapi_event(
+            tool_call("t1", "check_availability", {"service_id": cut.id, "date": DAY}),
+            call_id="call-phone",
+            call_type="inboundPhoneCall",
+            customer={"number": "+34600111222"},
+            user_text="Quiero cita el jueves",
+        ),
+    )
+    assert "10:00 con Mateo Ruiz" in availability.json()["results"][0]["result"]
+
+    # Otra persona ocupa el hueco de las 10:00 durante la llamada.
+    other = create_customer(session, name="Otro", phone="+34600999888")
+    add_appointment(
+        session,
+        staff=barber,
+        service=cut,
+        starts_local=datetime(2027, 6, 3, 10, 0),
+        code="OTR123",
+        customer=other,
+    )
+    session.commit()
+
+    taken = post(
+        client,
+        vapi_event(
+            tool_call(
+                "t2",
+                "create_booking",
+                {
+                    "service_id": cut.id,
+                    "staff_id": barber.id,
+                    "date": DAY,
+                    "time": "10:00",
+                    "name": "Lucía Fernández",
+                    "phone": "+34600111222",
+                },
+            ),
+            call_id="call-phone",
+            call_type="inboundPhoneCall",
+            customer={"number": "+34600111222"},
+            user_text="Sí, reserva a las 10:00",
+        ),
+    )
+    assert taken.status_code == 200
+    assert "ya no está disponible" in taken.json()["results"][0]["error"]
+    session.expire_all()
+    assert session.scalar(select(func.count()).select_from(Appointment)) == 1
+
+    alternatives = post(
+        client,
+        vapi_event(
+            tool_call("t3", "check_availability", {"service_id": cut.id, "date": DAY}),
+            call_id="call-phone",
+            call_type="inboundPhoneCall",
+            customer={"number": "+34600111222"},
+            user_text="¿Qué otros huecos hay?",
+        ),
+    )
+    result = alternatives.json()["results"][0]["result"]
+    assert "10:00 con Mateo Ruiz" not in result
+    assert "10:30 con Mateo Ruiz" in result
+
+
+def test_phone_handoff_to_human_leaves_message(client, voice):
+    voice()
+    response = post(
+        client,
+        vapi_event(
+            tool_call(
+                "t1",
+                "handoff_to_human",
+                {
+                    "reason": "El cliente no entiende y pide una persona",
+                    "phone": "+34600111222",
+                },
+            ),
+            call_id="call-phone",
+            call_type="inboundPhoneCall",
+            customer={"number": "+34600111222"},
+            user_text="Quiero hablar con una persona",
+        ),
+    )
+    assert response.status_code == 200
+    result = response.json()["results"][0]
+    assert "Recado anotado" in result["result"]
+
+
+def test_phone_call_duration_limit(client, voice, session):
+    cut, barber = _seed_agenda(session)
+    voice(max_call_seconds=60)
+    old_start = (datetime.now(UTC) - timedelta(seconds=120)).isoformat()
+    late = post(
+        client,
+        vapi_event(
+            tool_call(
+                "t1",
+                "create_booking",
+                {
+                    "service_id": cut.id,
+                    "staff_id": barber.id,
+                    "date": DAY,
+                    "time": "10:00",
+                    "name": "Lucía Fernández",
+                },
+            ),
+            call_id="call-phone-old",
+            call_type="inboundPhoneCall",
+            customer={"number": "+34600111222"},
+            started_at=old_start,
+            user_text="Sí",
+        ),
+    )
+    assert late.status_code == 200
+    assert late.json()["results"][0] == {
+        "toolCallId": "t1",
+        "error": FALLBACK_DURATION,
+    }
+    assert session.scalar(select(func.count()).select_from(Appointment)) == 0
+
+
+def test_phone_assistant_config_has_caller_id_prompt_and_same_tools(monkeypatch):
+    monkeypatch.setattr(get_settings(), "vapi_max_call_seconds", 180)
+    config = build_assistant_config(
+        server_url="https://demo.example/webhooks/vapi",
+        credential_id="cred_test_123",
+        channel="phone",
+    )
+
+    assert config["name"] == "Barbería Norte · Teléfono"
+    assert config["firstMessage"] == PHONE_FIRST_MESSAGE
+    assert "IA" in config["firstMessage"]
+    assert config["maxDurationSeconds"] == 180
+    assert config["server"] == {
+        "url": "https://demo.example/webhooks/vapi",
+        "credentialId": "cred_test_123",
+    }
+    assert config["serverMessages"] == ["tool-calls"]
+
+    system = config["model"]["messages"][0]["content"]
+    assert "{{customer.number}}" in system
+    assert "No inventes NUNCA datos" in system
+    assert 'un "sí" explícito' in system
+    assert "NUNCA basta para cambiar o cancelar" in system
+    assert "alternativas reales" in system
+    assert "handoff_to_human" in system
+
+    vapi_tools = config["model"]["tools"]
+    assert [item["function"]["name"] for item in vapi_tools] == [
+        tool["name"] for tool in tools.TOOLS
+    ]
+    json.dumps(config)
+
+
+def test_assistant_config_rejects_unknown_channel():
+    with pytest.raises(ValueError, match="Canal no válido"):
+        build_assistant_config(
+            server_url="https://demo.example/webhooks/vapi",
+            credential_id="cred_test",
+            channel="sms",
+        )

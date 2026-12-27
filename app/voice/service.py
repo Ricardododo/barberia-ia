@@ -1,10 +1,11 @@
-"""Lógica del webhook de Vapi (fase 6): secreto, herramientas y límites.
+"""Lógica del webhook de Vapi (fases 6 y 7): secreto, herramientas y límites.
 
 La IA de Vapi no toca la base de datos: cuando pide una herramienta llega un
-evento `tool-calls` y aquí se ejecuta `ai/tools.dispatch` con canal `voice`,
-la misma agenda y las mismas reglas que el chat y WhatsApp. La confirmación
-("sí") se comprueba contra el último mensaje del usuario que Vapi envía en
-`artifact.messages`.
+evento `tool-calls` y aquí se ejecuta `ai/tools.dispatch` con el canal que
+corresponda (`voice` en llamadas del navegador, `phone` en llamadas
+entrantes), la misma agenda y las mismas reglas que el chat y WhatsApp. La
+confirmación ("sí") se comprueba contra el último mensaje del usuario que
+Vapi envía en `artifact.messages`.
 """
 
 from __future__ import annotations
@@ -22,11 +23,13 @@ from sqlalchemy.orm import sessionmaker
 
 from app.ai import agent as chat_agent
 from app.ai import tools
+from app.booking.schemas import PHONE_RE, normalize_phone
 from app.core.config import get_settings
 
 logger = logging.getLogger(__name__)
 
 VOICE_CHANNEL = "voice"
+PHONE_CHANNEL = "phone"
 
 FALLBACK_DURATION = (
     "La llamada ha superado la duración máxima permitida. "
@@ -128,6 +131,37 @@ def extract_tool_calls(message: dict) -> list[VapiToolCall]:
     return calls
 
 
+def channel_for_call(message: dict) -> str:
+    """Canal de la cita según el tipo de llamada de Vapi (solo entrantes)."""
+    if not isinstance(message, dict):
+        return VOICE_CHANNEL
+    call = message.get("call")
+    if isinstance(call, dict) and call.get("type") == "inboundPhoneCall":
+        return PHONE_CHANNEL
+    return VOICE_CHANNEL
+
+
+def caller_number(message: dict) -> str:
+    """Número del llamante (caller ID) normalizado, o '' si va oculto/inválido.
+
+    Vapi lo manda en `message.customer.number` (o `call.customer.number`).
+    Valores como "anonymous", "Private" o vacío no son teléfonos válidos.
+    """
+    if not isinstance(message, dict):
+        return ""
+    customer = message.get("customer")
+    if not isinstance(customer, dict):
+        call = message.get("call")
+        customer = call.get("customer") if isinstance(call, dict) else None
+    if not isinstance(customer, dict):
+        return ""
+    raw = customer.get("number")
+    if not isinstance(raw, str) or not raw.strip():
+        return ""
+    normalized = normalize_phone(raw.strip())
+    return normalized if PHONE_RE.match(normalized) else ""
+
+
 def last_user_text(message: dict) -> str:
     """Último mensaje del cliente en la llamada (para la regla del "sí")."""
     if not isinstance(message, dict):
@@ -219,17 +253,35 @@ class VapiProcessor:
             return self._all_errors(calls, FALLBACK_DURATION)
 
         user_text = last_user_text(message)
+        channel = channel_for_call(message)
+        caller = caller_number(message)
         results: list[dict] = []
         try:
             with self._session_factory() as session:
                 for call_item in calls:
-                    results.append(self._run_tool(session, call_item, user_text))
+                    results.append(
+                        self._run_tool(
+                            session,
+                            call_item,
+                            user_text,
+                            channel=channel,
+                            caller_phone=caller,
+                        )
+                    )
         except Exception:  # noqa: BLE001 - el webhook no debe caerse
             logger.exception("Voz: error inesperado procesando las herramientas")
             return self._all_errors(calls, FALLBACK_INTERNAL)
         return {"results": results}
 
-    def _run_tool(self, session, item: VapiToolCall, user_text: str) -> dict:
+    def _run_tool(
+        self,
+        session,
+        item: VapiToolCall,
+        user_text: str,
+        *,
+        channel: str = VOICE_CHANNEL,
+        caller_phone: str = "",
+    ) -> dict:
         if item.invalid:
             return {"toolCallId": item.id, "error": FALLBACK_BAD_ARGS}
         if not item.name:
@@ -239,7 +291,8 @@ class VapiProcessor:
             item.arguments,
             session=session,
             last_user_text=user_text,
-            channel=VOICE_CHANNEL,
+            channel=channel,
+            caller_phone=caller_phone,
         )
         text = _flatten(content) or "Sin resultado."
         if is_error:

@@ -1,7 +1,8 @@
-"""Rutas de voz (fase 6): página con botón de llamada y webhook de Vapi.
+"""Rutas de voz (fases 6 y 7): página con botón de llamada y webhook de Vapi.
 
 No hay lógica de negocio aquí: se valida el secreto del webhook y se delega
-en el procesador, que ejecuta las herramientas de la IA con canal `voice`.
+en el procesador, que ejecuta las herramientas de la IA con canal `voice`
+(navegador) o `phone` (llamada entrante).
 """
 
 from __future__ import annotations

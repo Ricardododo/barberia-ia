@@ -53,9 +53,10 @@ class Settings(BaseSettings):
     whatsapp_dedupe_ttl: int = 86400  # 24 horas
     whatsapp_dedupe_max: int = 5000
 
-    # Vapi (fase 6): voz desde el navegador. La clave pública y el id del
-    # asistente van en el HTML; el secreto del webhook es obligatorio para
-    # aceptar eventos (fail closed). Todo se configura por .env, nunca en git.
+    # Vapi (fases 6 y 7): voz desde el navegador y teléfono. La clave pública
+    # y el id del asistente web van en el HTML; el secreto del webhook es
+    # obligatorio para aceptar eventos (fail closed). Todo se configura por
+    # .env, nunca en git.
     vapi_public_key: str = ""
     vapi_assistant_id: str = ""
     vapi_webhook_secret: str = ""

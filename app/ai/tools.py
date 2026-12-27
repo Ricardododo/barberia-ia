@@ -1,9 +1,10 @@
-"""Las 6 herramientas del chat: peticiones de la IA → capa de negocio.
+"""Las 6 herramientas del asistente: peticiones de la IA → capa de negocio.
 
-La IA no inventa datos (regla 3): precios, disponibilidad y citas salen
-siempre de aquí. Las operaciones que modifican datos exigen confirmación
-previa del cliente (regla 4) y las de cambio/cancelación verifican
-identidad con código + teléfono (regla 5), que ya hace `booking/service`.
+Compartidas por chat, WhatsApp, voz web y teléfono. La IA no inventa datos
+(regla 3): precios, disponibilidad y citas salen siempre de aquí. Las
+operaciones que modifican datos exigen confirmación previa del cliente
+(regla 4) y las de cambio/cancelación verifican identidad con código +
+teléfono (regla 5), que ya hace `booking/service`.
 """
 
 from __future__ import annotations
@@ -165,8 +166,13 @@ def dispatch(
     session: Session,
     last_user_text: str = "",
     channel: str = "chat",
+    caller_phone: str = "",
 ) -> tuple[str, bool]:
-    """Ejecuta una herramienta y devuelve (contenido, es_error)."""
+    """Ejecuta una herramienta y devuelve (contenido, es_error).
+
+    `caller_phone` es el número del llamante en llamadas telefónicas (solo
+    como teléfono de contacto de una reserva nueva; nunca prueba de identidad).
+    """
     if name not in {tool["name"] for tool in TOOLS}:
         return f"Herramienta desconocida: {name}", True
 
@@ -179,12 +185,18 @@ def dispatch(
         if name == "check_availability":
             return _check_availability(session, args), False
         if name == "create_booking":
-            return _create_booking(session, args, channel), False
+            return (
+                _create_booking(session, args, channel, caller_phone=caller_phone),
+                False,
+            )
         if name == "reschedule_booking":
             return _reschedule(session, args), False
         if name == "cancel_booking":
             return _cancel(session, args), False
         return _handoff(args), False
+    except KeyError as exc:
+        missing = str(exc.args[0]) if exc.args else "desconocido"
+        return f"Falta un dato obligatorio: {missing}. Pídeselo al cliente.", True
     except (booking_service.BookingError, ValueError, TypeError) as exc:
         # Error de negocio o de datos: la IA puede explicarlo y reintentar.
         return str(exc), True
@@ -245,12 +257,23 @@ def _check_availability(session: Session, args: dict) -> str:
     return "\n".join(lines)
 
 
-def _create_booking(session: Session, args: dict, channel: str = "chat") -> str:
+def _create_booking(
+    session: Session,
+    args: dict,
+    channel: str = "chat",
+    *,
+    caller_phone: str = "",
+) -> str:
     if channel not in CHANNELS:
         raise ValueError(f"Canal no válido: {channel}")
     day = _parse_day(args["date"])
     starts_at = _local_start(day, str(args["time"]))
-    phone = normalize_phone(str(args["phone"]))
+    raw_phone = str(args.get("phone") or "").strip()
+    if not raw_phone and channel == "phone":
+        # En una reserva nueva por teléfono vale el número del llamante;
+        # para cambiar o cancelar nunca se usa como prueba de identidad.
+        raw_phone = caller_phone
+    phone = normalize_phone(raw_phone)
     if not PHONE_RE.match(phone):
         raise ValueError("Teléfono no válido: usa el formato +34600111222")
 
