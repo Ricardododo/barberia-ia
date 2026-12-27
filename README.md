@@ -15,7 +15,7 @@ misma lógica de negocio (`app/booking/service.py`).
 - **Jinja2 + HTMX + Tailwind** — plantillas (fase 2)
 - **SDK de Anthropic** (tool use) — chat (fase 4)
 - **WhatsApp Cloud API** — webhook firmado y respuestas (fase 5)
-- **Vapi** — voz y teléfono (fases 6 y 7)
+- **Vapi** — voz desde el navegador (fase 6) y teléfono (fase 7)
 - **pytest + Ruff** — pruebas y lint
 
 ## Requisitos
@@ -108,6 +108,55 @@ como no disponible.
   y suscribirse al campo `messages`. En pruebas locales se usa `TestClient` con
   firmas calculadas, sin llamar a Meta ni a Anthropic.
 
+### Rutas y configuración de voz con Vapi (fase 6)
+
+| Ruta | Qué hace |
+|---|---|
+| `GET /voz` | Página con aviso de IA y botón Llamar/Colgar (SDK web de Vapi) |
+| `POST /webhooks/vapi` | Webhook de Vapi: valida el secreto, ejecuta `tool-calls` y responde `results` |
+
+- La página solo recibe la clave **pública** de Vapi y el id del asistente; el
+  SDK `@vapi-ai/web` se carga al pulsar «Llamar». Si faltan `VAPI_PUBLIC_KEY`,
+  `VAPI_ASSISTANT_ID` o `VAPI_WEBHOOK_SECRET`, `/voz` se muestra desactivada.
+- `POST /webhooks/vapi` exige el secreto compartido en `X-Vapi-Secret` o
+  `Authorization: Bearer` (fail closed: sin `VAPI_WEBHOOK_SECRET` no acepta
+  nada). En `tool-calls` ejecuta `ai/tools.dispatch(..., channel="voice")` y
+  responde HTTP 200 con `{"results": [{"toolCallId", "result" | "error"}]}`;
+  el resto de eventos se ignoran con 200.
+- La confirmación ("sí") se comprueba en el servidor contra el último mensaje
+  del cliente que Vapi envía en `artifact.messages`; la identidad (código +
+  teléfono) la verifica `booking/service`. Las citas de voz se guardan con
+  `channel="voice"`.
+- Límites: duración máxima por llamada (`VAPI_MAX_CALL_SECONDS`, y
+  `maxDurationSeconds` en el asistente) y peticiones por llamada
+  (`VAPI_RATE_LIMIT` / `VAPI_RATE_WINDOW`).
+
+Para probarlo con Vapi (necesita HTTPS público):
+1. Crea una credencial de servidor en Vapi: Dashboard → Integrations → Server
+   Configuration → Add Custom Credential → Bearer Token (con prefijo Bearer)
+   cuyo token sea el valor de `VAPI_WEBHOOK_SECRET`. Copia su id (`cred_...`).
+2. Expón la app con un túnel HTTPS (`ngrok http 8000` u otro). La Server URL
+   será `https://<host>/webhooks/vapi`.
+3. Crea el asistente con el JSON reproducible (primer mensaje con aviso de IA,
+   prompt de voz, las 6 herramientas y la Server URL):
+   ```bash
+   # imprime el JSON para copiarlo en el panel de Vapi
+   python -m app.voice.assistant_config --server-url https://<host>/webhooks/vapi --credential-id cred_xxx
+   # o lo crea directamente (VAPI_API_KEY solo en tu entorno, nunca en git)
+   VAPI_API_KEY=... python -m app.voice.assistant_config --server-url https://<host>/webhooks/vapi --credential-id cred_xxx --create
+   ```
+   El asistente usa `openai` / `gpt-6-luna` y la voz por defecto de Vapi; se
+   puede cambiar luego en el panel.
+4. Rellena en `.env` `VAPI_PUBLIC_KEY` (Dashboard → API Keys, la clave pública),
+   `VAPI_ASSISTANT_ID` (el id devuelto) y `VAPI_WEBHOOK_SECRET`. Reinicia
+   `uvicorn`.
+5. Abre `http://127.0.0.1:8000/voz`, pulsa «Llamar», permite el micrófono y
+   completa una reserva hablada; la cita queda con canal `voice`.
+
+En pruebas locales no se llama a Vapi: `tests/test_voice.py` envía eventos
+`tool-calls` simulados con el secreto de prueba y comprueba reserva,
+confirmación, identidad, límites, errores y página.
+
 ## Pruebas y calidad
 
 ```bash
@@ -140,6 +189,15 @@ Copia `.env.example` a `.env` y ajusta si hace falta:
 | `WHATSAPP_ACCESS_TOKEN` | Token de acceso de la WhatsApp Cloud API (nunca en el repo) |
 | `WHATSAPP_PHONE_NUMBER_ID` | Id del número de WhatsApp Business desde el que se responde |
 | `WHATSAPP_API_VERSION` | Versión de la Graph API (por defecto `v27.0`) |
+| `VAPI_PUBLIC_KEY` | Clave pública de Vapi para el navegador (no es secreta; restringe orígenes y asistentes en Vapi) |
+| `VAPI_ASSISTANT_ID` | Id del asistente de voz creado en Vapi |
+| `VAPI_WEBHOOK_SECRET` | Secreto del webhook de Vapi (mismo token de la credencial Bearer de Vapi; obligatorio) |
+| `VAPI_MAX_CALL_SECONDS` | Duración máxima de cada llamada de voz en segundos (300; igual que `maxDurationSeconds` en Vapi) |
+| `VAPI_RATE_LIMIT` / `VAPI_RATE_WINDOW` | Límite de peticiones de herramientas por llamada y ventana (60 cada 600 s) |
+
+`VAPI_API_KEY` solo se usa al crear el asistente con
+`python -m app.voice.assistant_config --create`; no hace falta para ejecutar la
+app y nunca se sube al repo.
 
 Se guarda siempre en **UTC** y se muestra en `Europe/Madrid`; el cálculo de
 huecos comprueba los cambios de hora (salto de primavera y de otoño).
@@ -155,13 +213,14 @@ app/
   catalog/           # servicios, barberos, horarios, bloqueos y su servicio
   admin/             # panel del Dueño: auth (sesión firmada) y router
   ai/                # chat con IA: agente (tool use), herramientas, prompts, router
+  voice/             # voz con Vapi: config del asistente, webhook y página
   whatsapp/          # webhook de WhatsApp: firma, dedupe, cliente Graph API, router
-  templates/         # plantillas Jinja2 (base, index, reservar, cita, chat, admin…)
-  static/            # CSS propio (Tailwind y htmx van por CDN en la demo)
+  templates/         # plantillas Jinja2 (base, index, reservar, cita, chat, voz, admin…)
+  static/            # CSS propio y JS de voz (Tailwind y htmx van por CDN en la demo)
   seed.py            # datos de ejemplo idempotentes
 migrations/          # Alembic (primera migración + restricción de exclusión)
 tests/               # disponibilidad, solapamiento, concurrencia, DST, seed,
-                     # API, reserva web, panel admin, chat con IA y WhatsApp
+                     # API, reserva web, panel admin, chat con IA, WhatsApp y voz
 docker-compose.yml
 ```
 
@@ -177,7 +236,9 @@ docker-compose.yml
       reglas de confirmación, identidad, transparencia y límite de uso.
 - [x] **5. WhatsApp:** webhook con firma de Meta, deduplicación por `wamid` y
       contexto por número; reserva y cancelación con las mismas herramientas.
-- [ ] 6. Voz en navegador
+- [x] **6. Voz en navegador:** webhook de Vapi con secreto, herramienta con
+      canal `voice`, confirmación desde la transcripción, límites y página
+      con el SDK web para completar una reserva hablada.
 - [ ] 7. Teléfono
 - [ ] 8. Pulido (recordatorios, métricas, despliegue)
 
