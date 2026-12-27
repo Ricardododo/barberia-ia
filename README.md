@@ -108,7 +108,7 @@ como no disponible.
   y suscribirse al campo `messages`. En pruebas locales se usa `TestClient` con
   firmas calculadas, sin llamar a Meta ni a Anthropic.
 
-### Rutas y configuración de voz con Vapi (fase 6)
+### Rutas y configuración de voz con Vapi (fases 6 y 7)
 
 | Ruta | Qué hace |
 |---|---|
@@ -120,25 +120,28 @@ como no disponible.
   `VAPI_ASSISTANT_ID` o `VAPI_WEBHOOK_SECRET`, `/voz` se muestra desactivada.
 - `POST /webhooks/vapi` exige el secreto compartido en `X-Vapi-Secret` o
   `Authorization: Bearer` (fail closed: sin `VAPI_WEBHOOK_SECRET` no acepta
-  nada). En `tool-calls` ejecuta `ai/tools.dispatch(..., channel="voice")` y
-  responde HTTP 200 con `{"results": [{"toolCallId", "result" | "error"}]}`;
-  el resto de eventos se ignoran con 200.
+  nada). En `tool-calls` ejecuta `ai/tools.dispatch` con las mismas 6
+  herramientas y responde HTTP 200 con
+  `{"results": [{"toolCallId", "result" | "error"}]}`; el resto de eventos se
+  ignoran con 200.
 - La confirmación ("sí") se comprueba en el servidor contra el último mensaje
   del cliente que Vapi envía en `artifact.messages`; la identidad (código +
-  teléfono) la verifica `booking/service`. Las citas de voz se guardan con
-  `channel="voice"`.
+  teléfono) la verifica `booking/service`.
+- En llamadas desde el navegador (`webCall`) la cita se guarda con
+  `channel="voice"`; en llamadas entrantes de teléfono (`inboundPhoneCall`),
+  con `channel="phone"`. El mismo webhook atiende ambos canales.
 - Límites: duración máxima por llamada (`VAPI_MAX_CALL_SECONDS`, y
   `maxDurationSeconds` en el asistente) y peticiones por llamada
   (`VAPI_RATE_LIMIT` / `VAPI_RATE_WINDOW`).
 
-Para probarlo con Vapi (necesita HTTPS público):
+Para probar la voz web con Vapi (necesita HTTPS público):
 1. Crea una credencial de servidor en Vapi: Dashboard → Integrations → Server
    Configuration → Add Custom Credential → Bearer Token (con prefijo Bearer)
    cuyo token sea el valor de `VAPI_WEBHOOK_SECRET`. Copia su id (`cred_...`).
 2. Expón la app con un túnel HTTPS (`ngrok http 8000` u otro). La Server URL
    será `https://<host>/webhooks/vapi`.
-3. Crea el asistente con el JSON reproducible (primer mensaje con aviso de IA,
-   prompt de voz, las 6 herramientas y la Server URL):
+3. Crea el asistente de voz web con el JSON reproducible (primer mensaje con
+   aviso de IA, prompt de voz, las 6 herramientas y la Server URL):
    ```bash
    # imprime el JSON para copiarlo en el panel de Vapi
    python -m app.voice.assistant_config --server-url https://<host>/webhooks/vapi --credential-id cred_xxx
@@ -153,9 +156,52 @@ Para probarlo con Vapi (necesita HTTPS público):
 5. Abre `http://127.0.0.1:8000/voz`, pulsa «Llamar», permite el micrófono y
    completa una reserva hablada; la cita queda con canal `voice`.
 
-En pruebas locales no se llama a Vapi: `tests/test_voice.py` envía eventos
-`tool-calls` simulados con el secreto de prueba y comprueba reserva,
-confirmación, identidad, límites, errores y página.
+Llamadas telefónicas entrantes (fase 7, solo entrantes):
+- El número de Twilio se importa en Vapi; las credenciales de Twilio se
+  introducen en el panel de Vapi y **nunca** se guardan en el repo. La IA
+  saluda avisando de que es una IA, consulta servicios y huecos reales, pide
+  nombre, confirma con un "sí" y crea la cita con canal `phone`.
+- El número del llamante se lee de `customer.number` (o
+  `call.customer.number`) y se normaliza. Solo se usa para reconocer al
+  cliente y como teléfono de contacto de una reserva **nueva** si el asistente
+  no pasa otro; si viene oculto, vacío o no es un teléfono válido, se pide el
+  teléfono. Para cambiar o cancelar **nunca** basta el número del llamante:
+  siguen siendo obligatorios el código de reserva y el teléfono, y la
+  confirmación explícita.
+- Si el hueco se ocupa durante la llamada, la herramienta responde que ya no
+  está disponible y el prompt pide consultar `check_availability` otra vez y
+  ofrecer alternativas reales. Si no entiende, hay un fallo o piden una
+  persona, usa `handoff_to_human` para dejar recado (no inventa una
+  transferencia en directo). La duración y las peticiones por llamada están
+  limitadas igual que en la voz web.
+
+Para probar una llamada real con Twilio y Vapi:
+1. En Twilio Console → Account Info, copia el **Account SID** y el **Auth
+   Token**.
+2. En Vapi Dashboard → Phone Numbers → Create Phone Number → Import Twilio,
+   introduce el número en formato E.164 (`+34...`) y las credenciales de
+   Twilio. Copia el id del número.
+3. Con la misma credencial Bearer del webhook y el túnel HTTPS, genera el
+   asistente de teléfono (saludo con aviso de IA, prompt con
+   `{{customer.number}}`, las 6 herramientas y la Server URL):
+   ```bash
+   python -m app.voice.assistant_config --server-url https://<host>/webhooks/vapi --credential-id cred_xxx --channel phone
+   # o créalo con la API (VAPI_API_KEY solo en tu entorno)
+   VAPI_API_KEY=... python -m app.voice.assistant_config --server-url https://<host>/webhooks/vapi --credential-id cred_xxx --channel phone --create
+   ```
+4. En Vapi Dashboard → Phone Numbers, asigna al número importado el asistente
+   de teléfono creado. El `VAPI_ASSISTANT_ID` de `.env` sigue siendo el del
+   asistente de voz web; el de teléfono se asigna al número en Vapi.
+5. Llama al número desde otro teléfono y completa una reserva hablada: la
+   cita queda con canal `phone`. Prueba también una llamada con número oculto
+   (debe pedir el teléfono) y un cambio o cancelación (debe pedir código y
+   teléfono).
+
+En pruebas locales no se llama a Vapi ni a Twilio: `tests/test_voice.py` envía
+eventos `tool-calls` simulados con el secreto de prueba y comprueba reserva,
+confirmación, identidad, límites, errores, página, llamadas entrantes con
+canal `phone`, caller ID oculto, alternativas si el hueco se ocupa y la
+configuración de ambos asistentes (web y teléfono).
 
 ## Pruebas y calidad
 
@@ -190,7 +236,7 @@ Copia `.env.example` a `.env` y ajusta si hace falta:
 | `WHATSAPP_PHONE_NUMBER_ID` | Id del número de WhatsApp Business desde el que se responde |
 | `WHATSAPP_API_VERSION` | Versión de la Graph API (por defecto `v27.0`) |
 | `VAPI_PUBLIC_KEY` | Clave pública de Vapi para el navegador (no es secreta; restringe orígenes y asistentes en Vapi) |
-| `VAPI_ASSISTANT_ID` | Id del asistente de voz creado en Vapi |
+| `VAPI_ASSISTANT_ID` | Id del asistente de voz web creado en Vapi (el de teléfono se asigna al número en Vapi) |
 | `VAPI_WEBHOOK_SECRET` | Secreto del webhook de Vapi (mismo token de la credencial Bearer de Vapi; obligatorio) |
 | `VAPI_MAX_CALL_SECONDS` | Duración máxima de cada llamada de voz en segundos (300; igual que `maxDurationSeconds` en Vapi) |
 | `VAPI_RATE_LIMIT` / `VAPI_RATE_WINDOW` | Límite de peticiones de herramientas por llamada y ventana (60 cada 600 s) |
@@ -213,7 +259,7 @@ app/
   catalog/           # servicios, barberos, horarios, bloqueos y su servicio
   admin/             # panel del Dueño: auth (sesión firmada) y router
   ai/                # chat con IA: agente (tool use), herramientas, prompts, router
-  voice/             # voz con Vapi: config del asistente, webhook y página
+  voice/             # voz y teléfono con Vapi: config de asistentes, webhook y página
   whatsapp/          # webhook de WhatsApp: firma, dedupe, cliente Graph API, router
   templates/         # plantillas Jinja2 (base, index, reservar, cita, chat, voz, admin…)
   static/            # CSS propio y JS de voz (Tailwind y htmx van por CDN en la demo)
@@ -239,7 +285,9 @@ docker-compose.yml
 - [x] **6. Voz en navegador:** webhook de Vapi con secreto, herramienta con
       canal `voice`, confirmación desde la transcripción, límites y página
       con el SDK web para completar una reserva hablada.
-- [ ] 7. Teléfono
+- [x] **7. Teléfono:** número de Twilio importado en Vapi, canal `phone`,
+      caller ID solo para reservas nuevas, alternativas si el hueco se ocupa,
+      recado con `handoff_to_human` y límite de duración por llamada.
 - [ ] 8. Pulido (recordatorios, métricas, despliegue)
 
 ## Reglas clave
