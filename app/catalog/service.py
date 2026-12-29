@@ -61,14 +61,23 @@ def list_staff_all(session: Session) -> list[Staff]:
 
 
 def create_service(
-    session: Session, *, name: str, duration_minutes: int, price_cents: int
+    session: Session,
+    *,
+    name: str,
+    duration_minutes: int,
+    price_cents: int,
+    description: str | None = None,
 ) -> Service:
     name = _clean_name(name)
+    description = _clean_description(description)
     _validate(duration_minutes, price_cents)
     if _name_exists(session, name):
         raise ServiceExists(f"Ya existe un servicio llamado «{name}»")
     service = Service(
-        name=name, duration_minutes=duration_minutes, price_cents=price_cents
+        name=name,
+        duration_minutes=duration_minutes,
+        price_cents=price_cents,
+        description=description,
     )
     session.add(service)
     session.flush()
@@ -82,17 +91,20 @@ def update_service(
     name: str,
     duration_minutes: int,
     price_cents: int,
+    description: str | None = None,
 ) -> Service:
     service = session.get(Service, service_id)
     if service is None:
         raise ServiceNotFound(f"Servicio {service_id} no encontrado")
     name = _clean_name(name)
+    description = _clean_description(description)
     _validate(duration_minutes, price_cents)
     if _name_exists(session, name, exclude_id=service_id):
         raise ServiceExists(f"Ya existe un servicio llamado «{name}»")
     service.name = name
     service.duration_minutes = duration_minutes
     service.price_cents = price_cents
+    service.description = description
     session.flush()
     return service
 
@@ -114,6 +126,17 @@ def _clean_name(name: str) -> str:
     if len(name) > 80:
         raise InvalidService("El nombre es demasiado largo")
     return name
+
+
+def _clean_description(description: str | None) -> str | None:
+    text = (description or "").strip()
+    if not text:
+        return None
+    if len(text) > 240:
+        raise InvalidService(
+            "La descripción es demasiado larga (máximo 240 caracteres)"
+        )
+    return text
 
 
 def _validate(duration_minutes: int, price_cents: int) -> None:

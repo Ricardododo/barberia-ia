@@ -52,6 +52,11 @@ def list_staff_for_service(session: Session, service_id: int):
     return repository.list_staff_for_service(session, service_id)
 
 
+def list_staff(session: Session):
+    """Barberos activos que se muestran en la web pública."""
+    return repository.list_staff(session)
+
+
 def get_availability(
     session: Session,
     *,

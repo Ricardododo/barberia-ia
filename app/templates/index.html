@@ -1,39 +1,306 @@
 {% extends "base.html" %}
-{% block title %}Barbería Norte · Servicios{% endblock %}
+{% block title %}Barbería Norte · Reserva tu cita por web, chat o WhatsApp{% endblock %}
 {% block content %}
-<section class="mb-8">
-  <h1 class="text-3xl font-bold text-slate-900">
-    Reserva tu cita en un clic
-  </h1>
-  <p class="mt-2 text-slate-600">
-    Elige servicio, barbero, día y hora. Sin llamadas, sin esperas.
-  </p>
+{% set first_service = services[0] if services else none %}
+{% set wa_reserva = whatsapp_url('Hola, quiero reservar una cita en Barbería Norte.') %}
+{% set wa_info = whatsapp_url('Hola, me gustaría recibir información sobre una cita en Barbería Norte.') %}
+
+<section class="container hero" aria-labelledby="hero-title">
+  <div class="hero-panel">
+    <p class="eyebrow light">Barbería de autor · Madrid Norte</p>
+    <h1 id="hero-title" class="hero-title">
+      Corte clásico.<br /><em>Actitud moderna.</em>
+    </h1>
+    <p class="hero-copy">
+      Una barbería de barrio con agenda real y trato de detalle. Reserva en
+      segundos por web, habla con nuestra IA o escríbenos por WhatsApp.
+    </p>
+
+    <div class="hero-actions">
+      <a
+        href="{{ '/reservar?service_id=' ~ first_service.id if first_service else '#servicios' }}"
+        class="btn btn-primary btn-lg"
+      >
+        Reservar cita
+      </a>
+      <a href="/chat" class="btn btn-outline-light btn-lg">
+        <svg viewBox="0 0 24 24" aria-hidden="true" class="icon">
+          <path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.3 9 9 0 0 1-3.7-.8L3 21l1.9-5.2A8.1 8.1 0 0 1 4 11.5 8.4 8.4 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        Hablar con la IA
+      </a>
+      {% if wa_reserva %}
+      <a
+        href="{{ wa_reserva }}"
+        class="btn btn-wa-ghost btn-lg"
+        target="_blank"
+        rel="noopener"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true" class="icon">
+          <path d="M20.5 11.6a8.3 8.3 0 0 1-12.2 7.3L3.5 20.5l1.6-4.7A8.3 8.3 0 1 1 20.5 11.6Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+          <path d="M8.4 8.5c.2-.4.5-.4.8-.4h.6c.2 0 .4 0 .6.4l.8 1.8c.1.3 0 .5-.2.7l-.5.6c-.1.2-.2.3 0 .6a7 7 0 0 0 3.2 2.8c.3.1.5.1.7-.1l.7-.8c.2-.2.4-.2.7-.1l1.8.9c.3.1.4.3.4.5a2 2 0 0 1-1.5 1.8c-.7.1-1.5.1-4.3-1.2a10 10 0 0 1-4.5-4.6c-.5-1.1-.5-2.1-.3-2.9Z" fill="currentColor"/>
+        </svg>
+        WhatsApp
+      </a>
+      {% endif %}
+    </div>
+
+    <div class="hero-proof" aria-label="Ventajas de reservar en Barbería Norte">
+      <span>Agenda real en directo</span>
+      <span>Confirmación inmediata</span>
+      <span>Web · Chat IA · WhatsApp</span>
+    </div>
+  </div>
+
+  <div class="hero-media">
+    <img
+      src="/static/images/hero-atelier.webp"
+      alt="Barbero profesional recortando el pelo a un cliente en Barbería Norte"
+      width="1200"
+      height="1800"
+      fetchpriority="high"
+    />
+    <p class="hero-badge">
+      <span class="hero-badge-dot" aria-hidden="true"></span>
+      Reserva hoy, sin llamadas
+    </p>
+  </div>
 </section>
 
-<h2 class="mb-3 text-lg font-semibold text-slate-900">Servicios</h2>
-<ul class="grid gap-4 sm:grid-cols-2">
-  {% for item in services %}
-  <li
-    class="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
-  >
-    <div>
-      <p class="font-semibold text-slate-900">{{ item.name }}</p>
-      <p class="mt-1 text-sm text-slate-500">
-        {{ item.duration_minutes }} min ·
-        <span class="text-slate-700"
-          >{{ "%.2f"|format(item.price_cents / 100) }} €</span
-        >
+<section class="section channels-section" aria-labelledby="channels-title">
+  <div class="container">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">Reserva a tu manera</p>
+        <h2 id="channels-title" class="section-title">Tres formas, una misma agenda</h2>
+      </div>
+      <p class="section-lead">
+        Elige el canal que te resulte más cómodo. Todos consultan la agenda real
+        y respetan las mismas reglas de reserva.
       </p>
     </div>
-    <a
-      href="/reservar?service_id={{ item.id }}"
-      class="mt-4 inline-block rounded-lg bg-blue-600 px-4 py-2 text-center text-sm font-medium text-white hover:bg-blue-700"
-    >
-      Reservar
-    </a>
-  </li>
-  {% else %}
-  <li class="text-slate-500">No hay servicios disponibles ahora mismo.</li>
-  {% endfor %}
-</ul>
+
+    <div class="channels-grid">
+      <article class="channel-card">
+        <span class="channel-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" class="icon">
+            <rect x="3.5" y="5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/>
+            <path d="M3.5 9.5h17M8 3.5v3M16 3.5v3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <p class="channel-tag">Reserva guiada</p>
+        <h3>Formulario web</h3>
+        <p class="channel-copy">
+          Elige servicio, barbero, día y hora en la agenda real. Tú decides
+          cada paso.
+        </p>
+        <a
+          href="{{ '/reservar?service_id=' ~ first_service.id if first_service else '#servicios' }}"
+          class="text-link"
+          >Reservar online <span aria-hidden="true">→</span></a
+        >
+      </article>
+
+      <article class="channel-card">
+        <span class="channel-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" class="icon">
+            <path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.3 9 9 0 0 1-3.7-.8L3 21l1.9-5.2A8.1 8.1 0 0 1 4 11.5 8.4 8.4 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </span>
+        <p class="channel-tag">Asistente con IA</p>
+        <h3>Chat con IA</h3>
+        <p class="channel-copy">
+          Cuéntale qué buscas y te ayuda a elegir entre los huecos reales.
+          Confirma contigo antes de reservar.
+        </p>
+        <a href="/chat" class="text-link">Hablar con la IA <span aria-hidden="true">→</span></a>
+      </article>
+
+      {% if wa_info %}
+      <article class="channel-card">
+        <span class="channel-icon channel-icon-wa" aria-hidden="true">
+          <svg viewBox="0 0 24 24" class="icon">
+            <path d="M20.5 11.6a8.3 8.3 0 0 1-12.2 7.3L3.5 20.5l1.6-4.7A8.3 8.3 0 1 1 20.5 11.6Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+            <path d="M8.4 8.5c.2-.4.5-.4.8-.4h.6c.2 0 .4 0 .6.4l.8 1.8c.1.3 0 .5-.2.7l-.5.6c-.1.2-.2.3 0 .6a7 7 0 0 0 3.2 2.8c.3.1.5.1.7-.1l.7-.8c.2-.2.4-.2.7-.1l1.8.9c.3.1.4.3.4.5a2 2 0 0 1-1.5 1.8c-.7.1-1.5.1-4.3-1.2a10 10 0 0 1-4.5-4.6c-.5-1.1-.5-2.1-.3-2.9Z" fill="currentColor"/>
+          </svg>
+        </span>
+        <p class="channel-tag">Mensaje directo</p>
+        <h3>WhatsApp</h3>
+        <p class="channel-copy">
+          Escríbenos como siempre lo harías. El asistente te responde y usa la
+          misma agenda que la web.
+        </p>
+        <a
+          href="{{ wa_info }}"
+          target="_blank"
+          rel="noopener"
+          class="text-link"
+          >Escribir por WhatsApp <span aria-hidden="true">→</span></a
+        >
+      </article>
+      {% endif %}
+    </div>
+  </div>
+</section>
+
+<section id="servicios" class="section services-section" aria-labelledby="services-title">
+  <div class="container">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">La carta</p>
+        <h2 id="services-title" class="section-title">Servicios de la casa</h2>
+      </div>
+      <p class="section-lead">
+        Precios y duraciones reales. Elige el tuyo y consulta los huecos
+        disponibles al momento.
+      </p>
+    </div>
+
+    {% if services %}
+    <div class="services-grid">
+      {% for item in services %}
+      <article class="service-card">
+        <div class="service-top">
+          <span class="service-index">{{ "%02d"|format(loop.index) }}</span>
+          <span class="service-price">{{ "%.2f"|format(item.price_cents / 100) }} €</span>
+        </div>
+        <h3>{{ item.name }}</h3>
+        {% if item.description %}
+        <p class="service-desc">{{ item.description }}</p>
+        {% endif %}
+        <div class="service-foot">
+          <span class="service-duration">{{ item.duration_minutes }} min</span>
+          <a href="/reservar?service_id={{ item.id }}" class="text-link">
+            Reservar <span aria-hidden="true">→</span>
+          </a>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty-state">
+      <p>No hay servicios disponibles ahora mismo.</p>
+    </div>
+    {% endif %}
+  </div>
+</section>
+
+{% if staff %}
+<section id="equipo" class="team-section" aria-labelledby="team-title">
+  <div class="container">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow light">El equipo</p>
+        <h2 id="team-title" class="section-title">Manos expertas, trato cercano</h2>
+      </div>
+      <p class="section-lead">
+        Elige a tu barbero favorito o deja que te asignemos el primero
+        disponible en la agenda real.
+      </p>
+    </div>
+
+    <div class="team-grid">
+      {% for person in staff %}
+      {% set photo = staff_photo(person.name) %}
+      <article class="team-card">
+        <div class="team-photo">
+          {% if photo %}
+          <img
+            src="{{ photo }}"
+            alt="Retrato de {{ person.name }}, barbero de Barbería Norte"
+            width="700"
+            height="1050"
+            loading="lazy"
+          />
+          {% else %}
+          <span class="team-initials" aria-hidden="true">{{ staff_initials(person.name) }}</span>
+          {% endif %}
+        </div>
+        <div class="team-card-body">
+          <div>
+            <h3>{{ person.name }}</h3>
+            <p class="team-role">Barbero</p>
+          </div>
+          {% if services %}
+          <a
+            href="/reservar?service_id={{ services[0].id }}"
+            class="team-link"
+            aria-label="Reservar con {{ person.name }}"
+            >Reservar <span aria-hidden="true">→</span></a
+          >
+          {% endif %}
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+{% endif %}
+
+<section class="section how-section" aria-labelledby="how-title">
+  <div class="container">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">Así de fácil</p>
+        <h2 id="how-title" class="section-title">Tu cita, en tres pasos</h2>
+      </div>
+    </div>
+    <div class="steps-grid">
+      <article class="step-card">
+        <span class="step-num">01</span>
+        <h3>Elige tu servicio</h3>
+        <p>Consulta la carta, la duración y el precio. Sin sorpresas.</p>
+      </article>
+      <article class="step-card">
+        <span class="step-num">02</span>
+        <h3>Encuentra tu hueco</h3>
+        <p>Selecciona barbero, día y hora entre los huecos reales de la agenda.</p>
+      </article>
+      <article class="step-card">
+        <span class="step-num">03</span>
+        <h3>Confirma y listo</h3>
+        <p>Recibirás tu código de reserva para ver, cambiar o cancelar la cita.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="container" aria-labelledby="cta-title">
+  <div class="cta-split">
+    <div class="cta-media">
+      <img
+        src="/static/images/afeitado-atelier.webp"
+        alt="Afeitado clásico a navaja en Barbería Norte"
+        width="1400"
+        height="933"
+        loading="lazy"
+      />
+    </div>
+    <div class="cta-panel">
+      <p class="eyebrow light">Tu próxima cita</p>
+      <h2 id="cta-title">Siéntate. Nosotros nos ocupamos del resto.</h2>
+      <p class="cta-copy">
+        Reserva en la agenda real o déjate guiar por el asistente. La
+        confirmación es inmediata y el código queda guardado para ti.
+      </p>
+      <div class="hero-actions">
+        <a
+          href="{{ '/reservar?service_id=' ~ first_service.id if first_service else '#servicios' }}"
+          class="btn btn-primary btn-lg"
+          >Reservar cita</a
+        >
+        <a href="/chat" class="btn btn-outline-light btn-lg">Hablar con la IA</a>
+        {% if wa_reserva %}
+        <a
+          href="{{ wa_reserva }}"
+          target="_blank"
+          rel="noopener"
+          class="btn btn-wa-ghost btn-lg"
+          >WhatsApp</a
+        >
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</section>
 {% endblock %}

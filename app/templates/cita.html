@@ -1,180 +1,184 @@
 {% extends "base.html" %}
 {% block title %}Mi cita · Barbería Norte{% endblock %}
+{% block main_class %}site-main page-shell{% endblock %}
 {% block content %}
-{% if not appointment %}
-<h1 class="mb-1 text-2xl font-bold text-slate-900">Gestionar mi cita</h1>
-<p class="mb-6 text-sm text-slate-600">
-  Introduce el código de reserva y el teléfono con el que reservaste.
-</p>
+<div class="container booking-layout">
+  <div class="booking-main">
+    {% if not appointment %}
+    <p class="eyebrow">Tu cita</p>
+    <h1 class="page-title">Gestionar mi cita</h1>
+    <p class="page-lead">
+      Introduce el código de reserva y el teléfono con el que reservaste.
+    </p>
 
-{% if error %}
-<div
-  role="alert"
-  class="mb-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
->
-  {{ error }}
-</div>
-{% endif %}
+    {% if error %}
+    <div role="alert" class="alert alert-error">{{ error }}</div>
+    {% endif %}
 
-<form action="/cita" method="post" class="max-w-sm space-y-4">
-  <label class="block text-sm font-medium text-slate-700">
-    Código de reserva
-    <input
-      type="text"
-      name="code"
-      value="{{ code }}"
-      required
-      maxlength="10"
-      placeholder="ABCD12"
-      class="mt-1 w-full rounded-lg border border-slate-300 font-mono uppercase"
-    />
-  </label>
-  <label class="block text-sm font-medium text-slate-700">
-    Teléfono
-    <input
-      type="tel"
-      name="phone"
-      required
-      maxlength="20"
-      placeholder="600 111 222"
-      class="mt-1 w-full rounded-lg border border-slate-300"
-    />
-  </label>
-  <button
-    type="submit"
-    class="w-full rounded-lg bg-blue-600 px-4 py-3 font-medium text-white hover:bg-blue-700"
-  >
-    Ver mi cita
-  </button>
-</form>
-
-{% else %}
-<h1 class="mb-4 text-2xl font-bold text-slate-900">Tu cita</h1>
-
-{% if error %}
-<div
-  role="alert"
-  class="mb-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
->
-  {{ error }}
-</div>
-{% endif %}
-
-<dl class="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
-  <div class="flex justify-between px-4 py-3">
-    <dt class="text-sm text-slate-500">Código</dt>
-    <dd class="font-mono font-semibold">{{ appointment.booking_code }}</dd>
-  </div>
-  <div class="flex justify-between px-4 py-3">
-    <dt class="text-sm text-slate-500">Estado</dt>
-    <dd class="font-medium">
-      {% if appointment.status == "booked" %}Reservada
-      {% elif appointment.status == "cancelled" %}Cancelada
-      {% else %}{{ appointment.status }}{% endif %}
-    </dd>
-  </div>
-  <div class="flex justify-between px-4 py-3">
-    <dt class="text-sm text-slate-500">Servicio</dt>
-    <dd class="font-medium">
-      {{ appointment.service.name }} ·
-      {{ appointment.service.duration_minutes }} min
-    </dd>
-  </div>
-  <div class="flex justify-between px-4 py-3">
-    <dt class="text-sm text-slate-500">Barbero</dt>
-    <dd class="font-medium">{{ appointment.staff.name }}</dd>
-  </div>
-  <div class="flex justify-between px-4 py-3">
-    <dt class="text-sm text-slate-500">Fecha y hora</dt>
-    <dd class="font-medium">
-      {{ to_local(appointment.starts_at).strftime("%A %d/%m/%Y %H:%M") }}
-    </dd>
-  </div>
-</dl>
-
-{% if appointment.status == "booked" %}
-<section class="mt-8">
-  <h2 class="mb-3 text-lg font-semibold text-slate-900">Cambiar de hora</h2>
-  <form action="/cita/{{ appointment.booking_code }}/cambiar" method="post">
-    <input type="hidden" name="phone" value="{{ phone }}" />
-    <div id="datos-huecos" class="grid gap-4 sm:grid-cols-2">
-      <label class="block text-sm font-medium text-slate-700">
-        Barbero
-        <select
-          name="staff_id"
-          id="sel-staff"
-          class="mt-1 w-full rounded-lg border border-slate-300"
-        >
-          <option value="">Cualquiera</option>
-          {% for person in staff %}
-          <option
-            value="{{ person.id }}"
-            {% if person.id == appointment.staff_id %}selected{% endif %}
-          >
-            {{ person.name }}
-          </option>
-          {% endfor %}
-        </select>
-      </label>
-      <label class="block text-sm font-medium text-slate-700">
-        Nueva fecha
+    <form action="/cita" method="post" class="card booking-form booking-form-narrow">
+      <label class="field">
+        <span class="field-label">Código de reserva</span>
         <input
-          type="date"
-          name="day"
-          id="sel-day"
-          value="{{ to_local(appointment.starts_at).strftime('%Y-%m-%d') }}"
-          min="{{ today }}"
+          type="text"
+          name="code"
+          value="{{ code }}"
           required
-          class="mt-1 w-full rounded-lg border border-slate-300"
+          maxlength="10"
+          placeholder="ABCD12"
+          autocapitalize="characters"
+          class="input input-code"
         />
       </label>
-      <input
-        type="hidden"
-        name="service_id"
-        value="{{ appointment.service_id }}"
-      />
-    </div>
-
-    <fieldset class="mt-4">
-      <legend class="mb-2 text-sm font-medium text-slate-700">Nueva hora</legend>
-      <div
-        id="huecos"
-        hx-get="/huecos"
-        hx-trigger="load, change from:#sel-staff, change from:#sel-day"
-        hx-include="#datos-huecos"
-        hx-target="this"
-      >
-        <span class="text-sm text-slate-500">Cargando huecos…</span>
+      <label class="field">
+        <span class="field-label">Teléfono</span>
+        <input
+          type="tel"
+          name="phone"
+          required
+          maxlength="20"
+          placeholder="600 111 222"
+          autocomplete="tel"
+          class="input"
+        />
+      </label>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary btn-lg">Ver mi cita</button>
       </div>
-    </fieldset>
+    </form>
 
-    <button
-      type="submit"
-      class="mt-4 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
-    >
-      Guardar cambios
-    </button>
-  </form>
+    {% else %}
+    <p class="eyebrow">Tu cita</p>
+    <h1 class="page-title">Tu cita</h1>
 
-  <form
-    action="/cita/{{ appointment.booking_code }}/cancelar"
-    method="post"
-    class="mt-8"
-    onsubmit="return confirm('¿Seguro que quieres cancelar la cita?')"
-  >
-    <input type="hidden" name="phone" value="{{ phone }}" />
-    <button
-      type="submit"
-      class="rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50"
-    >
-      Cancelar cita
-    </button>
-  </form>
-</section>
-{% endif %}
+    {% if error %}
+    <div role="alert" class="alert alert-error">{{ error }}</div>
+    {% endif %}
 
-<div class="mt-8">
-  <a href="/" class="text-sm text-blue-600 hover:underline">Volver al inicio</a>
+    <section class="card appointment-card" aria-label="Resumen de la cita">
+      <div class="appointment-head">
+        <div>
+          <p class="appointment-label">Código de reserva</p>
+          <p class="appointment-code">{{ appointment.booking_code }}</p>
+        </div>
+        <span class="badge {% if appointment.status == 'booked' %}badge-success{% elif appointment.status == 'cancelled' %}badge-muted{% else %}badge-neutral{% endif %}">
+          {% if appointment.status == "booked" %}Reservada
+          {% elif appointment.status == "cancelled" %}Cancelada
+          {% else %}{{ appointment.status }}{% endif %}
+        </span>
+      </div>
+      <dl class="detail-list">
+        <div class="detail-row">
+          <dt>Código</dt>
+          <dd class="mono font-semibold">{{ appointment.booking_code }}</dd>
+        </div>
+        <div class="detail-row">
+          <dt>Estado</dt>
+          <dd>
+            {% if appointment.status == "booked" %}Reservada
+            {% elif appointment.status == "cancelled" %}Cancelada
+            {% else %}{{ appointment.status }}{% endif %}
+          </dd>
+        </div>
+        <div class="detail-row">
+          <dt>Servicio</dt>
+          <dd>
+            {{ appointment.service.name }} ·
+            {{ appointment.service.duration_minutes }} min
+          </dd>
+        </div>
+        <div class="detail-row">
+          <dt>Barbero</dt>
+          <dd>{{ appointment.staff.name }}</dd>
+        </div>
+        <div class="detail-row">
+          <dt>Fecha y hora</dt>
+          <dd>{{ to_local(appointment.starts_at).strftime("%A %d/%m/%Y %H:%M") }}</dd>
+        </div>
+      </dl>
+    </section>
+
+    {% if appointment.status == "booked" %}
+    <section class="card booking-form mt-lg">
+      <h2 class="section-subtitle">Cambiar de hora</h2>
+      <p class="muted mb-sm">
+        Elige otro hueco real en la agenda. Los datos de tu cita se mantienen.
+      </p>
+      <form action="/cita/{{ appointment.booking_code }}/cambiar" method="post">
+        <input type="hidden" name="phone" value="{{ phone }}" />
+        <div id="datos-huecos" class="form-grid">
+          <label class="field">
+            <span class="field-label">Barbero</span>
+            <select name="staff_id" id="sel-staff" class="input">
+              <option value="">Cualquiera</option>
+              {% for person in staff %}
+              <option
+                value="{{ person.id }}"
+                {% if person.id == appointment.staff_id %}selected{% endif %}
+              >
+                {{ person.name }}
+              </option>
+              {% endfor %}
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label">Nueva fecha</span>
+            <input
+              type="date"
+              name="day"
+              id="sel-day"
+              value="{{ to_local(appointment.starts_at).strftime('%Y-%m-%d') }}"
+              min="{{ today }}"
+              required
+              class="input"
+            />
+          </label>
+          <input
+            type="hidden"
+            name="service_id"
+            value="{{ appointment.service_id }}"
+          />
+        </div>
+
+        <fieldset class="field-group mt-md">
+          <legend class="field-label">Nueva hora</legend>
+          <div
+            id="huecos"
+            hx-get="/huecos"
+            hx-trigger="load, change from:#sel-staff, change from:#sel-day"
+            hx-include="#datos-huecos"
+            hx-target="this"
+          >
+            <span class="muted">Cargando huecos…</span>
+          </div>
+        </fieldset>
+
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">Guardar cambios</button>
+        </div>
+      </form>
+
+      <form
+        action="/cita/{{ appointment.booking_code }}/cancelar"
+        method="post"
+        class="cancel-form"
+        onsubmit="return confirm('¿Seguro que quieres cancelar la cita?')"
+      >
+        <input type="hidden" name="phone" value="{{ phone }}" />
+        <button type="submit" class="btn btn-danger-outline">Cancelar cita</button>
+      </form>
+    </section>
+    {% endif %}
+
+    <div class="mt-lg">
+      <a href="/" class="text-link">Volver al inicio <span aria-hidden="true">←</span></a>
+    </div>
+    {% endif %}
+  </div>
+
+  {% set help_eyebrow = '¿Necesitas una mano?' %}
+  {% set help_title = 'Habla con la IA o escríbenos' %}
+  {% set help_text = 'Puedes cambiar o cancelar tu cita con el asistente, o pedirnos ayuda por WhatsApp. Recuerda que siempre pedimos el código y el teléfono antes de tocar una cita.' %}
+  {% set help_wa_message = 'Hola, necesito ayuda con mi cita en Barbería Norte.' %}
+  {% include "partials/help_panel.html" %}
 </div>
-{% endif %}
 {% endblock %}

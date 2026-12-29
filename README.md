@@ -18,6 +18,10 @@ futura desactivada.
 Capturas reales de la app con los datos de ejemplo (inicio, reserva con huecos
 reales, agenda por barbero, horarios y bloqueos, barberos y métricas).
 
+La web, el chat, «Mi cita» y el panel admin comparten el sistema visual
+**Norte Atelier** (espresso, crema y terracota; DM Serif Display + DM Sans).
+Las imágenes son locales y gratuitas; créditos en [`docs/IMAGES.md`](docs/IMAGES.md).
+
 ## Stack
 
 - **FastAPI + Pydantic** — API
@@ -132,7 +136,8 @@ idempotente):
 
 Servicios: Corte de pelo (30 min, 18 €), Corte + barba (45 min, 26 €), Barba
 (20 min, 12 €), Afeitado clásico (30 min, 20 €) y Corte infantil (20 min,
-13 €).
+13 €). Cada servicio tiene una descripción breve editable desde el panel
+(`description`, máximo 240 caracteres) que se muestra en la portada.
 
 Citas de ejemplo: `SEED01`–`SEED07`, con huecos libres, citas en los tres
 canales (`web`, `chat` y `whatsapp`) y todos los estados (`booked`,
@@ -161,8 +166,8 @@ canales (`web`, `chat` y `whatsapp`) y todos los estados (`booked`,
 | `POST /admin/logout` | Cierra la sesión |
 | `GET /admin/agenda?fecha=&barbero=` | Agenda de día por barbero: citas, bloqueos y horas libres |
 | `POST /admin/citas/<código>/estado` | Marca la cita como reservada, completada o no presentada |
-| `GET/POST /admin/servicios` | Lista y crea servicios (nombre, duración, precio) |
-| `POST /admin/servicios/<id>` | Editar servicio |
+| `GET/POST /admin/servicios` | Lista y crea servicios (nombre, descripción, duración, precio) |
+| `POST /admin/servicios/<id>` | Editar servicio (incluida su descripción) |
 | `POST /admin/servicios/<id>/toggle` | Activar / desactivar |
 | `GET/POST /admin/barberos` | Lista y crea barberos |
 | `POST /admin/barberos/<id>` | Renombrar barbero |
@@ -295,6 +300,7 @@ Copia `.env.example` a `.env` y ajusta si hace falta:
 | `WHATSAPP_ACCESS_TOKEN` | Token de acceso de la WhatsApp Cloud API (nunca en el repo) |
 | `WHATSAPP_PHONE_NUMBER_ID` | Id del número de WhatsApp Business desde el que se responde |
 | `WHATSAPP_API_VERSION` | Versión de la Graph API (por defecto `v27.0`) |
+| `WHATSAPP_PUBLIC_PHONE` | Número público (solo dígitos con prefijo) para los botones `wa.me`; vacío = sin botones de WhatsApp en la web |
 | `RESEND_API_KEY` | Clave de Resend para emails (opcional; sin ella se omiten) |
 | `EMAIL_FROM` | Remitente verificado en Resend |
 | `EMAIL_TIMEOUT` | Timeout de la petición a Resend en segundos (10) |
@@ -321,14 +327,15 @@ app/
                      # herramientas, prompts y router
   whatsapp/          # webhook de WhatsApp: firma, dedupe, cliente Graph API, router
   automation/        # emails Resend, recordatorios idempotentes y planificador
+  core/templating.py # Jinja2 compartido, retratos de barberos y enlace wa.me
   templates/         # plantillas Jinja2 (base, index, reservar, cita, chat, admin…)
-  static/            # CSS propio (Tailwind y htmx van por CDN en la demo)
+  static/            # CSS Norte Atelier, favicon e imágenes WebP locales
   seed.py            # datos de ejemplo idempotentes
 migrations/          # Alembic (esquema inicial, restricción de exclusión y recordatorios)
 tests/               # disponibilidad, solapamiento, concurrencia, DST, seed,
                      # API, reserva web, panel admin, chat con IA, WhatsApp,
                      # métricas y automatización
-docs/                # guía gratuita, despliegue y plantilla de WhatsApp
+docs/                # guía gratuita, despliegue, créditos de imágenes y plantilla de WhatsApp
 Dockerfile           # imagen de la app (migra al arrancar y sirve uvicorn)
 docker-compose.yml   # PostgreSQL 18 + app
 .github/workflows/   # CI: Ruff y pytest contra PostgreSQL
@@ -364,6 +371,9 @@ docker-compose.yml   # PostgreSQL 18 + app
       Resend, recordatorios idempotentes (email y plantilla de WhatsApp con
       APScheduler), `Dockerfile` + compose con app, CI, guía de despliegue y
       seed ampliado.
+- [x] **10. Diseño Norte Atelier:** rediseño visual completo con imágenes
+      locales gratuitas, botonera web/chat/WhatsApp, panel de ayuda contextual
+      y descripción editable en los servicios.
 
 Las antiguas fases 6 (voz en navegador) y 7 (teléfono) se retiraron en la
 versión 0.9.0 para que la demo sea 100 % gratuita; los canales `voice` y

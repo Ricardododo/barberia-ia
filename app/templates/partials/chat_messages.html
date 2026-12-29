@@ -1,11 +1,11 @@
 {% for item in transcript %}
 {% if item.role == "user" %}
-<div class="flex justify-end">
-  <div class="max-w-[85%] rounded-2xl rounded-tr-sm bg-blue-600 px-4 py-2 text-sm whitespace-pre-wrap text-white">{{ item.text }}</div>
+<div class="msg-row msg-row-user">
+  <div class="msg msg-user">{{ item.text }}</div>
 </div>
 {% else %}
-<div class="flex justify-start">
-  <div class="max-w-[85%] rounded-2xl rounded-tl-sm border border-slate-200 bg-white px-4 py-2 text-sm whitespace-pre-wrap text-slate-800">{{ item.text }}</div>
+<div class="msg-row msg-row-assistant">
+  <div class="msg msg-assistant">{{ item.text }}</div>
 </div>
 {% endif %}
 {% endfor %}

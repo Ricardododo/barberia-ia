@@ -1,9 +1,7 @@
 {% if options %}
-<div class="grid grid-cols-3 gap-2 sm:grid-cols-5">
+<div class="slots-grid">
   {% for option in options %}
-  <label
-    class="cursor-pointer rounded-lg border border-slate-300 bg-white px-2 py-2 text-center text-sm has-[:checked]:border-blue-600 has-[:checked]:bg-blue-600 has-[:checked]:text-white"
-  >
+  <label class="slot-chip">
     <input
       type="radio"
       name="slot"
@@ -11,15 +9,13 @@
       required
       class="sr-only"
     />
-    <span class="block font-semibold">{{ option.label }}</span>
+    <span class="slot-time">{{ option.label }}</span>
     {% if option.note %}
-    <span class="block text-[11px] opacity-80">{{ option.note }}</span>
+    <span class="slot-note">{{ option.note }}</span>
     {% endif %}
   </label>
   {% endfor %}
 </div>
 {% else %}
-<p class="rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-500">
-  No hay huecos libres ese día. Prueba con otra fecha.
-</p>
+<p class="empty-state">No hay huecos libres ese día. Prueba con otra fecha.</p>
 {% endif %}

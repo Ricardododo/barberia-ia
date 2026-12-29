@@ -7,11 +7,9 @@ al login. La lógica de negocio vive en `booking/service`, `booking/metrics`,
 
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
 from app.admin import auth
@@ -21,13 +19,10 @@ from app.booking.availability import merge_ranges
 from app.booking.service import DaySchedule
 from app.catalog import service as catalog_service
 from app.core.db import get_session
+from app.core.templating import templates
 from app.core.time import business_tz, to_local, to_utc
 
 router = APIRouter(prefix="/admin")
-
-TEMPLATES_DIR = Path(__file__).resolve().parents[1] / "templates"
-templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
-templates.env.globals["to_local"] = to_local
 
 
 def _render(
@@ -287,6 +282,7 @@ def servicio_create(
     name: str = Form(...),
     duration: str = Form(...),
     price: str = Form(...),
+    description: str = Form(""),
     session: Session = Depends(get_session),
     _: None = Depends(auth.require_admin),
 ):
@@ -297,6 +293,7 @@ def servicio_create(
             name=name,
             duration_minutes=duration_minutes,
             price_cents=price_cents,
+            description=description,
         )
         session.commit()
     except catalog_service.CatalogError as exc:
@@ -313,6 +310,7 @@ def servicio_update(
     name: str = Form(...),
     duration: str = Form(...),
     price: str = Form(...),
+    description: str = Form(""),
     session: Session = Depends(get_session),
     _: None = Depends(auth.require_admin),
 ):
@@ -324,6 +322,7 @@ def servicio_update(
             name=name,
             duration_minutes=duration_minutes,
             price_cents=price_cents,
+            description=description,
         )
         session.commit()
     except catalog_service.ServiceNotFound as exc:

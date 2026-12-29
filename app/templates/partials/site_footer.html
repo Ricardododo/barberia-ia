@@ -1,0 +1,53 @@
+{% set wa = whatsapp_url() %}
+<footer class="site-footer">
+  <div class="container">
+    <div class="footer-grid">
+      <div class="footer-brand">
+        <a href="/" class="brand brand-light" aria-label="Barbería Norte, inicio">
+          <span class="brand-mark" aria-hidden="true">BN.</span>
+          <span class="brand-copy">
+            <span class="brand-name">Barbería Norte</span>
+            <span class="brand-sub">Premium Grooming</span>
+          </span>
+        </a>
+        <p class="footer-copy">
+          Barbería de barrio con agenda real y asistente de IA local. Reserva
+          por web, chat o WhatsApp, siempre con datos ficticios de demostración.
+        </p>
+      </div>
+
+      <div>
+        <p class="footer-title">Reservas</p>
+        <ul class="footer-links">
+          <li><a href="/#servicios">Ver servicios</a></li>
+          <li><a href="/chat">Chat con IA</a></li>
+          {% if wa %}<li><a href="{{ wa }}" target="_blank" rel="noopener">WhatsApp</a></li>{% endif %}
+          <li><a href="/cita">Mi cita</a></li>
+        </ul>
+      </div>
+
+      <div>
+        <p class="footer-title">Horario</p>
+        <ul class="footer-links footer-schedule">
+          <li><span>Lun – Vie</span><span>09:00–14:00 · 17:00–21:00</span></li>
+          <li><span>Sábado</span><span>09:00–15:00</span></li>
+          <li><span>Domingo</span><span>Cerrado</span></li>
+        </ul>
+      </div>
+
+      <div>
+        <p class="footer-title">Demo</p>
+        <ul class="footer-links">
+          <li><span>Datos ficticios</span></li>
+          <li><span>IA local con Ollama</span></li>
+          <li><a href="/admin/login">Acceso del Dueño</a></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="footer-bottom">
+      <span>© 2026 Barbería Norte · Proyecto de demostración.</span>
+      <span>Agenda real · Sin llamadas · Sin esperas</span>
+    </div>
+  </div>
+</footer>

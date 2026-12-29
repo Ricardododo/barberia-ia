@@ -237,31 +237,70 @@ def test_service_create_edit_flow(client, session):
 
     created = client.post(
         "/admin/servicios",
-        data={"name": "Macho rapado", "duration": "20", "price": "13.50"},
+        data={
+            "name": "Macho rapado",
+            "description": "  Degradado y línea marcada.  ",
+            "duration": "20",
+            "price": "13.50",
+        },
         follow_redirects=False,
     )
     assert created.status_code == 303
 
     service = session.scalars(select(Service)).one()
     assert service.name == "Macho rapado"
+    assert service.description == "Degradado y línea marcada."
     assert service.duration_minutes == 20
     assert service.price_cents == 1350  # el formulario va en euros
     assert service.is_active
 
     page = client.get("/admin/servicios")
     assert "Macho rapado" in page.text
+    assert "Degradado y línea marcada." in page.text
 
     updated = client.post(
         f"/admin/servicios/{service.id}",
-        data={"name": "Macho", "duration": "25", "price": "12"},
+        data={
+            "name": "Macho",
+            "description": "Corte con máquina y acabado a navaja.",
+            "duration": "25",
+            "price": "12",
+        },
         follow_redirects=False,
     )
     assert updated.status_code == 303
 
     session.refresh(service)
     assert service.name == "Macho"
+    assert service.description == "Corte con máquina y acabado a navaja."
     assert service.duration_minutes == 25
     assert service.price_cents == 1200
+
+    cleared = client.post(
+        f"/admin/servicios/{service.id}",
+        data={"name": "Macho", "description": "   ", "duration": "25", "price": "12"},
+        follow_redirects=False,
+    )
+    assert cleared.status_code == 303
+    session.refresh(service)
+    assert service.description is None
+
+
+def test_service_description_too_long_is_rejected(client, session):
+    _login_ok(client)
+    response = client.post(
+        "/admin/servicios",
+        data={
+            "name": "Corte largo",
+            "description": "x" * 241,
+            "duration": "30",
+            "price": "18",
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 422
+    assert "descripción" in response.text.lower()
+    assert _service_count(session) == 0
 
 
 def test_duplicate_service_name_is_rejected(client, session):

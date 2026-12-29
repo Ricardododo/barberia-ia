@@ -1,0 +1,24 @@
+{% set path = request.url.path %}
+{% set cta_href = ('/reservar?service_id=' ~ services[0].id) if services is defined and services else '/#servicios' %}
+<header class="site-header">
+  <div class="container header-inner">
+    <a href="/" class="brand" aria-label="Barbería Norte, inicio">
+      <span class="brand-mark" aria-hidden="true">BN.</span>
+      <span class="brand-copy">
+        <span class="brand-name">Barbería Norte</span>
+        <span class="brand-sub">Premium Grooming</span>
+      </span>
+    </a>
+
+    <nav class="site-nav" aria-label="Navegación principal">
+      <a href="/" class="{{ 'is-active' if path == '/' else '' }}">Inicio</a>
+      <a href="/#servicios">Servicios</a>
+      <a href="/#equipo">Equipo</a>
+      <a href="/cita" class="{{ 'is-active' if path.startswith('/cita') or path.startswith('/confirmacion') else '' }}">Mi cita</a>
+    </nav>
+
+    <div class="header-actions">
+      <a href="{{ cta_href }}" class="btn btn-primary btn-sm">Reservar cita</a>
+    </div>
+  </div>
+</header>

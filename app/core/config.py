@@ -56,6 +56,9 @@ class Settings(BaseSettings):
     whatsapp_phone_number_id: str = ""
     whatsapp_api_version: str = "v27.0"
     whatsapp_timeout: float = 10.0
+    # Número público (solo dígitos con prefijo de país) para los botones wa.me.
+    # Si está vacío, la web no muestra botones de WhatsApp.
+    whatsapp_public_phone: str = ""
     # Deduplicación de mensajes entrantes (Meta reintenta hasta 7 días).
     whatsapp_dedupe_ttl: int = 86400  # 24 horas
     whatsapp_dedupe_max: int = 5000
