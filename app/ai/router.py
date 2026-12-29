@@ -6,22 +6,18 @@ llaman a `booking/service.py`.
 
 from __future__ import annotations
 
-from pathlib import Path
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
 from app.ai import agent as chat_agent
 from app.core.config import get_settings
 from app.core.db import get_session
+from app.core.templating import templates
 
 router = APIRouter()
-
-TEMPLATES_DIR = Path(__file__).resolve().parents[1] / "templates"
-templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 _limiter = chat_agent.RateLimiter()
 

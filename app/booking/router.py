@@ -5,11 +5,9 @@ devuelven páginas. Los errores de negocio se traducen a códigos HTTP.
 """
 
 from datetime import date, datetime
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
@@ -18,14 +16,10 @@ from app.booking import service
 from app.booking.availability import group_by_start
 from app.booking.schemas import BookingIn, PhoneIn, parse_slot
 from app.core.db import get_session
+from app.core.templating import templates
 from app.core.time import business_tz, to_local
 
 router = APIRouter()
-
-TEMPLATES_DIR = Path(__file__).resolve().parents[1] / "templates"
-templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
-# Disponible en las plantillas: hora local del negocio (Europe/Madrid).
-templates.env.globals["to_local"] = to_local
 
 
 def _render(
@@ -154,7 +148,12 @@ def _render_cita_form(
 
 @router.get("/", response_class=HTMLResponse)
 def index(request: Request, session: Session = Depends(get_session)):
-    return _render(request, "index.html", services=service.list_services(session))
+    return _render(
+        request,
+        "index.html",
+        services=service.list_services(session),
+        staff=service.list_staff(session),
+    )
 
 
 @router.get("/reservar", response_class=HTMLResponse)

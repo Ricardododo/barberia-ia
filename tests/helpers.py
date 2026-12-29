@@ -25,9 +25,14 @@ def create_service(
     duration: int = 30,
     price: int = 1800,
     active: bool = True,
+    description: str | None = None,
 ) -> Service:
     service = Service(
-        name=name, duration_minutes=duration, price_cents=price, is_active=active
+        name=name,
+        duration_minutes=duration,
+        price_cents=price,
+        is_active=active,
+        description=description,
     )
     session.add(service)
     session.flush()

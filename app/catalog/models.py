@@ -35,6 +35,7 @@ class Service(Base):
     name: Mapped[str] = mapped_column(String(80), unique=True)
     duration_minutes: Mapped[int] = mapped_column(Integer, default=30)
     price_cents: Mapped[int] = mapped_column(Integer)
+    description: Mapped[str | None] = mapped_column(String(240))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
     __table_args__ = (

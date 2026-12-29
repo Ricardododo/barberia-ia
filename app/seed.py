@@ -19,11 +19,36 @@ from app.core.db import SessionLocal
 from app.core.time import business_tz, to_utc
 
 SERVICES = [
-    ("Corte de pelo", 30, 1800),
-    ("Corte + barba", 45, 2600),
-    ("Barba", 20, 1200),
-    ("Afeitado clásico", 30, 2000),
-    ("Corte infantil", 20, 1300),
+    (
+        "Corte de pelo",
+        30,
+        1800,
+        "Corte a tijera y máquina, lavado y peinado final adaptado a tu estilo.",
+    ),
+    (
+        "Corte + barba",
+        45,
+        2600,
+        "Corte completo y perfilado de barba con toalla caliente y acabado a navaja.",
+    ),
+    (
+        "Barba",
+        20,
+        1200,
+        "Perfilado, recorte y arreglo de contornos para dejar la barba limpia.",
+    ),
+    (
+        "Afeitado clásico",
+        30,
+        2000,
+        "Afeitado a navaja con espuma caliente, toalla y bálsamo calmante.",
+    ),
+    (
+        "Corte infantil",
+        20,
+        1300,
+        "Corte cómodo y rápido para los más pequeños de la casa.",
+    ),
 ]
 
 STAFF = ["Mateo Ruiz", "Iván Gómez", "Rubén Soto"]
@@ -98,13 +123,23 @@ def run(session: Session | None = None) -> None:
         )
 
         services = {}
-        for name, duration, price in SERVICES:
-            services[name] = _get_or_create(
+        for name, duration, price, description in SERVICES:
+            service = _get_or_create(
                 session,
                 Service,
                 {"name": name},
-                {"duration_minutes": duration, "price_cents": price},
+                {
+                    "duration_minutes": duration,
+                    "price_cents": price,
+                    "description": description,
+                },
             )
+            # Bases anteriores a la fase 10: completa la descripción sin
+            # pisar una que el Dueño ya haya editado.
+            if service.description is None:
+                service.description = description
+                session.flush()
+            services[name] = service
 
         staff = {}
         for name in STAFF:

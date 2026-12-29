@@ -49,6 +49,10 @@ def test_seed_creates_expected_data(session):
         session.execute(select(func.count()).select_from(staff_services)).scalar() == 15
     )  # 3 barberos x 5 servicios
 
+    services = {item.name: item for item in session.scalars(select(Service))}
+    assert all(item.description for item in services.values())
+    assert "navaja" in services["Afeitado clásico"].description
+
 
 def test_seed_is_idempotent(session):
     run(session)
@@ -56,6 +60,21 @@ def test_seed_is_idempotent(session):
     run(session)
     second = _counts(session)
     assert first == second
+
+
+def test_seed_fills_missing_description_without_overwriting_owner_edit(session):
+    existing = Service(name="Corte de pelo", duration_minutes=30, price_cents=1800)
+    session.add(existing)
+    session.flush()
+    run(session)
+    session.refresh(existing)
+    assert existing.description
+
+    existing.description = "Descripción editada por el Dueño"
+    session.flush()
+    run(session)
+    session.refresh(existing)
+    assert existing.description == "Descripción editada por el Dueño"
 
 
 def test_seed_uses_fictitious_data(session):
