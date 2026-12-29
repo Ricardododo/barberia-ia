@@ -1,11 +1,15 @@
 # Barbería Norte — Sistema de reservas con asistente de IA
 
-**Sistema de reservas automatizado con asistente de IA por chat y voz.**
+**Sistema de reservas automatizado con asistente de IA por chat y WhatsApp.**
 
 Barbería ficticia donde el cliente reserva, cambia o cancela citas por
-formulario web, chat con IA, WhatsApp, voz desde el navegador o llamada
-telefónica atendida por IA. Todas las entradas usan la misma agenda y la
-misma lógica de negocio (`app/booking/service.py`).
+formulario web, chat con IA o WhatsApp. Todas las entradas usan la misma agenda
+y la misma lógica de negocio (`app/booking/service.py`).
+
+El stack está pensado para probar la demo completa **sin claves de pago**:
+Ollama local para el chat, WhatsApp Cloud API en entorno de prueba de Meta con
+un túnel Cloudflare y Resend en plan gratuito. Anthropic queda como opción
+futura desactivada.
 
 ## Demo
 
@@ -20,9 +24,10 @@ reales, agenda por barbero, horarios y bloqueos, barberos y métricas).
 - **SQLAlchemy 2 + Alembic** — ORM y migraciones
 - **PostgreSQL 18** (Docker en local) — base de datos
 - **Jinja2 + HTMX + Tailwind** — plantillas (fase 2)
-- **SDK de Anthropic** (tool use) — chat (fase 4)
+- **Ollama local** (tool use vía `/api/chat`) — chat activo (fase 4)
+- **Anthropic** (SDK y `LLM_PROVIDER=anthropic`) — opción futura, desactivada
+  por defecto y comentada en `.env.example`
 - **WhatsApp Cloud API** — webhook firmado y respuestas (fase 5)
-- **Vapi** — voz desde el navegador (fase 6) y teléfono (fase 7)
 - **pytest + Ruff** — pruebas y lint
 - **APScheduler** — recordatorios de citas (fase 8)
 - **Resend** — emails transaccionales (fase 8)
@@ -30,21 +35,19 @@ reales, agenda por barbero, horarios y bloqueos, barberos y métricas).
 
 ## Arquitectura
 
-Todas las entradas (web, chat, voz, WhatsApp, teléfono y admin) usan la misma
-lógica de negocio (`app/booking/service.py`) y la misma agenda; ninguna
-inventa datos ni escribe citas por su cuenta.
+Todas las entradas (web, chat, WhatsApp y admin) usan la misma lógica de
+negocio (`app/booking/service.py`) y la misma agenda; ninguna inventa datos ni
+escribe citas por su cuenta.
 
 ```mermaid
 flowchart LR
     WEB[Formulario web] --> ROUTER[booking/router]
     CHAT[Chat con IA] --> AGENT[ai/agent]
-    VOICE[Voz / teléfono Vapi] --> VHOOK[voice/webhook]
     WA[WhatsApp Meta] --> WHOOK[whatsapp/router]
     ADMIN[Panel del Dueño] --> AROUTER[admin/router]
 
     ROUTER --> SERVICE[booking/service]
     AGENT --> TOOLS[ai/tools]
-    VHOOK --> TOOLS
     WHOOK --> AGENT
     AROUTER --> SERVICE
     AROUTER --> CATALOG[catalog/service]
@@ -61,6 +64,8 @@ flowchart LR
 
 - Python 3.14+
 - Docker con `docker compose`
+- [Ollama](https://ollama.com/download) para el chat con IA, con un modelo que
+  admita herramientas (por defecto `llama3.1:8b`)
 
 ## Puesta en marcha
 
@@ -73,17 +78,24 @@ python -m venv .venv
 .venv\Scripts\activate        # en Linux/macOS: source .venv/bin/activate
 pip install -e ".[dev]"
 
-# 3. Migraciones y datos de ejemplo
+# 3. Chat local: arranca Ollama y descarga el modelo (una sola vez)
+ollama serve
+ollama pull llama3.1:8b
+
+# 4. Migraciones y datos de ejemplo
 alembic upgrade head
 python -m app.seed
 
-# 4. Servidor
+# 5. Servidor
 uvicorn app.main:app --reload
 ```
 
 La API responde en <http://127.0.0.1:8000/health>, la web de reservas en
-<http://127.0.0.1:8000/> y el panel del Dueño en
-<http://127.0.0.1:8000/admin/login>.
+<http://127.0.0.1:8000/>, el chat en <http://127.0.0.1:8000/chat> y el panel
+del Dueño en <http://127.0.0.1:8000/admin/login>.
+
+Si Ollama no está arrancado, la web sigue funcionando: el chat muestra un aviso
+de que no está disponible y se puede reservar desde el formulario.
 
 También se puede levantar todo con Docker (la imagen migra al arrancar):
 
@@ -93,8 +105,17 @@ docker compose up --build -d
 docker compose exec app python -m app.seed
 ```
 
-Guía completa de despliegue (Docker local, Supabase opcional y hosting
-genérico): [`docs/DEPLOY.md`](docs/DEPLOY.md).
+Si la app corre dentro de Docker, Ollama está en tu máquina anfitriona: pon
+`OLLAMA_BASE_URL=http://host.docker.internal:11434` en `.env` (en Docker
+Desktop funciona directamente; en Linux añade
+`extra_hosts: ["host.docker.internal:host-gateway"]` al servicio `app`). La
+opción más sencilla para la demo es PostgreSQL en Docker y la app con
+`uvicorn` local usando `http://localhost:11434`.
+
+- Guía paso a paso de la demo 100 % gratuita (Ollama, WhatsApp de prueba,
+  Cloudflare Quick Tunnel y Resend): [`docs/FREE_DEMO.md`](docs/FREE_DEMO.md).
+- Guía de despliegue (Docker local, Supabase opcional y hosting genérico):
+  [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
 ### Usuarios y datos de prueba
 
@@ -113,11 +134,11 @@ Servicios: Corte de pelo (30 min, 18 €), Corte + barba (45 min, 26 €), Barba
 (20 min, 12 €), Afeitado clásico (30 min, 20 €) y Corte infantil (20 min,
 13 €).
 
-Citas de ejemplo: `SEED01`–`SEED07`, con huecos libres, un cobro en cada
-canal (`web`, `chat`, `whatsapp`, `voice` y `phone`) y todos los estados
-(`booked`, `cancelled`, `completed`, `no_show`). Para cambiar o cancelar una
-cita desde `/cita` usa el código y el teléfono de su cliente; por ejemplo
-`SEED01` con `+34600111222`.
+Citas de ejemplo: `SEED01`–`SEED07`, con huecos libres, citas en los tres
+canales (`web`, `chat` y `whatsapp`) y todos los estados (`booked`,
+`cancelled`, `completed`, `no_show`). Para cambiar o cancelar una cita desde
+`/cita` usa el código y el teléfono de su cliente; por ejemplo `SEED01` con
+`+34600111222`.
 
 ### Rutas web (fase 2)
 
@@ -171,8 +192,17 @@ agenda, no la modifican.
 La IA solo dispone de 6 herramientas (`list_services`, `check_availability`,
 `create_booking`, `reschedule_booking`, `cancel_booking`, `handoff_to_human`)
 que llaman a `booking/service.py`; no inventa datos y exige un "sí" explícito
-antes de crear, cambiar o cancelar. Sin `ANTHROPIC_API_KEY` el chat se muestra
-como no disponible.
+antes de crear, cambiar o cancelar.
+
+- **Proveedor activo: Ollama local.** `app/ai/agent.py` llama a
+  `POST /api/chat` con `stream: false` y herramientas en formato `function`.
+  Configurable con `LLM_PROVIDER=ollama`, `OLLAMA_BASE_URL`, `OLLAMA_MODEL`,
+  `OLLAMA_TIMEOUT` y `OLLAMA_NUM_CTX`. Si Ollama no responde, el chat avisa sin
+  romper la web.
+- **Opción futura: Anthropic.** El adaptador se conserva; para activarlo pon
+  `LLM_PROVIDER=anthropic` y `ANTHROPIC_API_KEY` en `.env` (las variables están
+  comentadas en `.env.example`). Si falta la clave, el chat se muestra como no
+  disponible.
 
 ### Rutas del webhook de WhatsApp (fase 5)
 
@@ -194,112 +224,19 @@ como no disponible.
 - Al responder a un mensaje entrante estamos dentro de la ventana de atención
   de 24 h, así que se puede usar texto libre. Fuera de esa ventana Meta solo
   admite plantillas aprobadas (afecta a los recordatorios de la fase 8).
-- Para probarlo con Meta: exponer la app por HTTPS público (túnel de desarrollo),
-  poner `https://<host>/webhooks/whatsapp` como Callback URL con el verify token
-  y suscribirse al campo `messages`. En pruebas locales se usa `TestClient` con
-  firmas calculadas, sin llamar a Meta ni a Anthropic.
-
-### Rutas y configuración de voz con Vapi (fases 6 y 7)
-
-| Ruta | Qué hace |
-|---|---|
-| `GET /voz` | Página con aviso de IA y botón Llamar/Colgar (SDK web de Vapi) |
-| `POST /webhooks/vapi` | Webhook de Vapi: valida el secreto, ejecuta `tool-calls` y responde `results` |
-
-- La página solo recibe la clave **pública** de Vapi y el id del asistente; el
-  SDK `@vapi-ai/web` se carga al pulsar «Llamar». Si faltan `VAPI_PUBLIC_KEY`,
-  `VAPI_ASSISTANT_ID` o `VAPI_WEBHOOK_SECRET`, `/voz` se muestra desactivada.
-- `POST /webhooks/vapi` exige el secreto compartido en `X-Vapi-Secret` o
-  `Authorization: Bearer` (fail closed: sin `VAPI_WEBHOOK_SECRET` no acepta
-  nada). En `tool-calls` ejecuta `ai/tools.dispatch` con las mismas 6
-  herramientas y responde HTTP 200 con
-  `{"results": [{"toolCallId", "result" | "error"}]}`; el resto de eventos se
-  ignoran con 200.
-- La confirmación ("sí") se comprueba en el servidor contra el último mensaje
-  del cliente que Vapi envía en `artifact.messages`; la identidad (código +
-  teléfono) la verifica `booking/service`.
-- En llamadas desde el navegador (`webCall`) la cita se guarda con
-  `channel="voice"`; en llamadas entrantes de teléfono (`inboundPhoneCall`),
-  con `channel="phone"`. El mismo webhook atiende ambos canales.
-- Límites: duración máxima por llamada (`VAPI_MAX_CALL_SECONDS`, y
-  `maxDurationSeconds` en el asistente) y peticiones por llamada
-  (`VAPI_RATE_LIMIT` / `VAPI_RATE_WINDOW`).
-
-Para probar la voz web con Vapi (necesita HTTPS público):
-1. Crea una credencial de servidor en Vapi: Dashboard → Integrations → Server
-   Configuration → Add Custom Credential → Bearer Token (con prefijo Bearer)
-   cuyo token sea el valor de `VAPI_WEBHOOK_SECRET`. Copia su id (`cred_...`).
-2. Expón la app con un túnel HTTPS (`ngrok http 8000` u otro). La Server URL
-   será `https://<host>/webhooks/vapi`.
-3. Crea el asistente de voz web con el JSON reproducible (primer mensaje con
-   aviso de IA, prompt de voz, las 6 herramientas y la Server URL):
-   ```bash
-   # imprime el JSON para copiarlo en el panel de Vapi
-   python -m app.voice.assistant_config --server-url https://<host>/webhooks/vapi --credential-id cred_xxx
-   # o lo crea directamente (VAPI_API_KEY solo en tu entorno, nunca en git)
-   VAPI_API_KEY=... python -m app.voice.assistant_config --server-url https://<host>/webhooks/vapi --credential-id cred_xxx --create
-   ```
-   El asistente usa `openai` / `gpt-6-luna` y la voz por defecto de Vapi; se
-   puede cambiar luego en el panel.
-4. Rellena en `.env` `VAPI_PUBLIC_KEY` (Dashboard → API Keys, la clave pública),
-   `VAPI_ASSISTANT_ID` (el id devuelto) y `VAPI_WEBHOOK_SECRET`. Reinicia
-   `uvicorn`.
-5. Abre `http://127.0.0.1:8000/voz`, pulsa «Llamar», permite el micrófono y
-   completa una reserva hablada; la cita queda con canal `voice`.
-
-Llamadas telefónicas entrantes (fase 7, solo entrantes):
-- El número de Twilio se importa en Vapi; las credenciales de Twilio se
-  introducen en el panel de Vapi y **nunca** se guardan en el repo. La IA
-  saluda avisando de que es una IA, consulta servicios y huecos reales, pide
-  nombre, confirma con un "sí" y crea la cita con canal `phone`.
-- El número del llamante se lee de `customer.number` (o
-  `call.customer.number`) y se normaliza. Solo se usa para reconocer al
-  cliente y como teléfono de contacto de una reserva **nueva** si el asistente
-  no pasa otro; si viene oculto, vacío o no es un teléfono válido, se pide el
-  teléfono. Para cambiar o cancelar **nunca** basta el número del llamante:
-  siguen siendo obligatorios el código de reserva y el teléfono, y la
-  confirmación explícita.
-- Si el hueco se ocupa durante la llamada, la herramienta responde que ya no
-  está disponible y el prompt pide consultar `check_availability` otra vez y
-  ofrecer alternativas reales. Si no entiende, hay un fallo o piden una
-  persona, usa `handoff_to_human` para dejar recado (no inventa una
-  transferencia en directo). La duración y las peticiones por llamada están
-  limitadas igual que en la voz web.
-
-Para probar una llamada real con Twilio y Vapi:
-1. En Twilio Console → Account Info, copia el **Account SID** y el **Auth
-   Token**.
-2. En Vapi Dashboard → Phone Numbers → Create Phone Number → Import Twilio,
-   introduce el número en formato E.164 (`+34...`) y las credenciales de
-   Twilio. Copia el id del número.
-3. Con la misma credencial Bearer del webhook y el túnel HTTPS, genera el
-   asistente de teléfono (saludo con aviso de IA, prompt con
-   `{{customer.number}}`, las 6 herramientas y la Server URL):
-   ```bash
-   python -m app.voice.assistant_config --server-url https://<host>/webhooks/vapi --credential-id cred_xxx --channel phone
-   # o créalo con la API (VAPI_API_KEY solo en tu entorno)
-   VAPI_API_KEY=... python -m app.voice.assistant_config --server-url https://<host>/webhooks/vapi --credential-id cred_xxx --channel phone --create
-   ```
-4. En Vapi Dashboard → Phone Numbers, asigna al número importado el asistente
-   de teléfono creado. El `VAPI_ASSISTANT_ID` de `.env` sigue siendo el del
-   asistente de voz web; el de teléfono se asigna al número en Vapi.
-5. Llama al número desde otro teléfono y completa una reserva hablada: la
-   cita queda con canal `phone`. Prueba también una llamada con número oculto
-   (debe pedir el teléfono) y un cambio o cancelación (debe pedir código y
-   teléfono).
-
-En pruebas locales no se llama a Vapi ni a Twilio: `tests/test_voice.py` envía
-eventos `tool-calls` simulados con el secreto de prueba y comprueba reserva,
-confirmación, identidad, límites, errores, página, llamadas entrantes con
-canal `phone`, caller ID oculto, alternativas si el hueco se ocupa y la
-configuración de ambos asistentes (web y teléfono).
+- Para probarlo con Meta: exponer la app por HTTPS público (por ejemplo con
+  Cloudflare Quick Tunnel, gratis y sin cuenta), poner
+  `https://<host>/webhooks/whatsapp` como Callback URL con el verify token y
+  suscribirse al campo `messages`. Pasos detallados en
+  [`docs/FREE_DEMO.md`](docs/FREE_DEMO.md). En pruebas locales se usa
+  `TestClient` con firmas calculadas, sin llamar a Meta ni a Ollama.
 
 ### Emails y recordatorios (fase 8)
 
 - **Emails transaccionales con Resend:** al crear, cambiar o cancelar una
-  cita (por web, chat, WhatsApp, voz o teléfono) se envía un email al cliente
-  si tiene email y `RESEND_API_KEY` está configurada. Es *best-effort*: un
-  fallo o la falta de clave nunca rompen la reserva.
+  cita (por web, chat o WhatsApp) se envía un email al cliente si tiene email
+  y `RESEND_API_KEY` está configurada. Es *best-effort*: un fallo o la falta
+  de clave nunca rompen la reserva.
 - **Recordatorios idempotentes:** APScheduler ejecuta la pasada cada
   `REMINDER_INTERVAL_MINUTES` dentro de la app si
   `REMINDER_SCHEDULER_ENABLED=true` (desactivado por defecto en tests). También
@@ -314,6 +251,10 @@ configuración de ambos asistentes (web y teléfono).
   `WHATSAPP_REMINDER_LANG`, `es` por defecto). Si la variable está vacía, solo
   se intenta por email. Guía para crear y aprobar la plantilla con los 5
   parámetros: [`docs/WHATSAPP_REMINDER_TEMPLATE.md`](docs/WHATSAPP_REMINDER_TEMPLATE.md).
+- **Resend en plan gratuito:** 3.000 emails/mes y 100/día. Sin dominio
+  verificado solo se puede enviar al correo propietario de la cuenta usando
+  `onboarding@resend.dev`; para enviar a cualquier cliente hay que verificar un
+  dominio.
 
 ## Pruebas y calidad
 
@@ -325,7 +266,8 @@ pytest
 
 Las pruebas usan una base de datos PostgreSQL real (`barberia_test`), que
 pytest crea y migra sola, porque la restricción "sin dobles reservas" es una
-feature de PostgreSQL.
+feature de PostgreSQL. Ningún test llama a Ollama, Anthropic, Meta ni Resend:
+se usan clientes falsos o `httpx.MockTransport`.
 
 ## Configuración
 
@@ -339,19 +281,20 @@ Copia `.env.example` a `.env` y ajusta si hace falta:
 | `SLOT_MINUTES` | Granularidad inicial de huecos (luego la ajusta el Dueño) |
 | `ADMIN_USER` / `ADMIN_PASSWORD` | Acceso al panel `/admin` (si la contraseña está vacía, no deja entrar) |
 | `SESSION_SECRET` | Secreto de la cookie de sesión del panel (8 h) |
-| `ANTHROPIC_API_KEY` | Clave del SDK de Anthropic (nunca en el repo; sin ella el chat no está disponible) |
-| `ANTHROPIC_MODEL` | Modelo del chat (por defecto `claude-haiku-5-5`, rápido y barato) |
+| `LLM_PROVIDER` | Proveedor de chat activo: `ollama` (por defecto) o `anthropic` (opción futura) |
+| `OLLAMA_BASE_URL` | URL del servidor Ollama local (por defecto `http://localhost:11434`) |
+| `OLLAMA_MODEL` | Modelo de Ollama con soporte de herramientas (por defecto `llama3.1:8b`) |
+| `OLLAMA_TIMEOUT` | Timeout de cada petición a Ollama en segundos (60) |
+| `OLLAMA_NUM_CTX` | Contexto máximo enviado a Ollama (8192) |
+| `ANTHROPIC_API_KEY` | Opción futura: clave del SDK de Anthropic (comentada en `.env.example`; nunca en el repo) |
+| `ANTHROPIC_MODEL` | Opción futura: modelo de Anthropic (por defecto `claude-haiku-5-5`) |
+| `ANTHROPIC_MAX_TOKENS` / `ANTHROPIC_TIMEOUT` | Opción futura: tokens máximos (1024) y timeout (20 s) |
 | `CHAT_RATE_LIMIT` / `CHAT_RATE_WINDOW` | Límite de uso del chat: mensajes por ventana de segundos (20 cada 10 min) |
 | `WHATSAPP_VERIFY_TOKEN` | Verify token del webhook (el mismo que se escribe en el panel de Meta) |
 | `WHATSAPP_APP_SECRET` | App secret de Meta para validar la firma `X-Hub-Signature-256` (obligatorio para aceptar webhooks) |
 | `WHATSAPP_ACCESS_TOKEN` | Token de acceso de la WhatsApp Cloud API (nunca en el repo) |
 | `WHATSAPP_PHONE_NUMBER_ID` | Id del número de WhatsApp Business desde el que se responde |
 | `WHATSAPP_API_VERSION` | Versión de la Graph API (por defecto `v27.0`) |
-| `VAPI_PUBLIC_KEY` | Clave pública de Vapi para el navegador (no es secreta; restringe orígenes y asistentes en Vapi) |
-| `VAPI_ASSISTANT_ID` | Id del asistente de voz web creado en Vapi (el de teléfono se asigna al número en Vapi) |
-| `VAPI_WEBHOOK_SECRET` | Secreto del webhook de Vapi (mismo token de la credencial Bearer de Vapi; obligatorio) |
-| `VAPI_MAX_CALL_SECONDS` | Duración máxima de cada llamada de voz en segundos (300; igual que `maxDurationSeconds` en Vapi) |
-| `VAPI_RATE_LIMIT` / `VAPI_RATE_WINDOW` | Límite de peticiones de herramientas por llamada y ventana (60 cada 600 s) |
 | `RESEND_API_KEY` | Clave de Resend para emails (opcional; sin ella se omiten) |
 | `EMAIL_FROM` | Remitente verificado en Resend |
 | `EMAIL_TIMEOUT` | Timeout de la petición a Resend en segundos (10) |
@@ -360,10 +303,6 @@ Copia `.env.example` a `.env` y ajusta si hace falta:
 | `REMINDER_INTERVAL_MINUTES` | Cada cuántos minutos pasa el planificador (15) |
 | `WHATSAPP_REMINDER_TEMPLATE` | Nombre de la plantilla aprobada de Meta para recordatorios (vacío = solo email) |
 | `WHATSAPP_REMINDER_LANG` | Idioma de la plantilla (`es`) |
-
-`VAPI_API_KEY` solo se usa al crear el asistente con
-`python -m app.voice.assistant_config --create`; no hace falta para ejecutar la
-app y nunca se sube al repo.
 
 Se guarda siempre en **UTC** y se muestra en `Europe/Madrid`; el cálculo de
 huecos comprueba los cambios de hora (salto de primavera y de otoño).
@@ -378,18 +317,18 @@ app/
                      # esquemas, métricas y router web
   catalog/           # servicios, barberos, horarios, bloqueos y su servicio
   admin/             # panel del Dueño: auth (sesión firmada) y router
-  ai/                # chat con IA: agente (tool use), herramientas, prompts, router
-  voice/             # voz y teléfono con Vapi: config de asistentes, webhook y página
+  ai/                # chat con IA: agente (Ollama + Anthropic opcional),
+                     # herramientas, prompts y router
   whatsapp/          # webhook de WhatsApp: firma, dedupe, cliente Graph API, router
   automation/        # emails Resend, recordatorios idempotentes y planificador
-  templates/         # plantillas Jinja2 (base, index, reservar, cita, chat, voz, admin…)
-  static/            # CSS propio y JS de voz (Tailwind y htmx van por CDN en la demo)
+  templates/         # plantillas Jinja2 (base, index, reservar, cita, chat, admin…)
+  static/            # CSS propio (Tailwind y htmx van por CDN en la demo)
   seed.py            # datos de ejemplo idempotentes
 migrations/          # Alembic (esquema inicial, restricción de exclusión y recordatorios)
 tests/               # disponibilidad, solapamiento, concurrencia, DST, seed,
                      # API, reserva web, panel admin, chat con IA, WhatsApp,
-                     # voz, métricas y automatización
-docs/                # guía de despliegue y plantilla de WhatsApp
+                     # métricas y automatización
+docs/                # guía gratuita, despliegue y plantilla de WhatsApp
 Dockerfile           # imagen de la app (migra al arrancar y sirve uvicorn)
 docker-compose.yml   # PostgreSQL 18 + app
 .github/workflows/   # CI: Ruff y pytest contra PostgreSQL
@@ -398,12 +337,14 @@ docker-compose.yml   # PostgreSQL 18 + app
 ## Despliegue
 
 - **Local con Docker:** `docker compose up --build -d` levanta PostgreSQL 18 y
-  la app (migraciones incluidas) en <http://127.0.0.1:8000>.
+  la app (migraciones incluidas) en <http://127.0.0.1:8000>. Si el chat usa
+  Ollama local, apunta `OLLAMA_BASE_URL` al anfitrión.
+- **Demo 100 % gratuita:** [`docs/FREE_DEMO.md`](docs/FREE_DEMO.md).
 - **Producción:** guía paso a paso para un PostgreSQL gestionado (Supabase
   como ejemplo) y cualquier hosting genérico en
   [`docs/DEPLOY.md`](docs/DEPLOY.md).
-- Claves y secretos solo en variables de entorno o en los paneles de Resend,
-  Meta, Vapi y Twilio; nunca en el repositorio.
+- Claves y secretos solo en variables de entorno o en los paneles de Resend y
+  Meta; nunca en el repositorio.
 
 ## Fases
 
@@ -414,28 +355,35 @@ docker-compose.yml   # PostgreSQL 18 + app
 - [x] **3. Panel admin:** login con sesión firmada, agenda por barbero y
       gestión de servicios.
 - [x] **4. Chat con IA:** agente con tool use sobre `booking/service` y las
-      reglas de confirmación, identidad, transparencia y límite de uso.
+      reglas de confirmación, identidad, transparencia y límite de uso. Ollama
+      es el proveedor activo; Anthropic queda como opción futura.
 - [x] **5. WhatsApp:** webhook con firma de Meta, deduplicación por `wamid` y
       contexto por número; reserva y cancelación con las mismas herramientas.
-- [x] **6. Voz en navegador:** webhook de Vapi con secreto, herramienta con
-      canal `voice`, confirmación desde la transcripción, límites y página
-      con el SDK web para completar una reserva hablada.
-- [x] **7. Teléfono:** número de Twilio importado en Vapi, canal `phone`,
-      caller ID solo para reservas nuevas, alternativas si el hueco se ocupa,
-      recado con `handoff_to_human` y límite de duración por llamada.
-- [x] **8. Pulido:** gestión de barberos, horarios, bloqueos y granularidad
-      por el Dueño, estados de cita, métricas reales, emails con Resend,
-      recordatorios idempotentes (email y plantilla de WhatsApp con
+- [x] **6. Pulido (antigua fase 8):** gestión de barberos, horarios, bloqueos y
+      granularidad por el Dueño, estados de cita, métricas reales, emails con
+      Resend, recordatorios idempotentes (email y plantilla de WhatsApp con
       APScheduler), `Dockerfile` + compose con app, CI, guía de despliegue y
       seed ampliado.
+
+Las antiguas fases 6 (voz en navegador) y 7 (teléfono) se retiraron en la
+versión 0.9.0 para que la demo sea 100 % gratuita; los canales `voice` y
+`phone` ya no existen y las citas antiguas de esos canales se conservan como
+`web` tras la migración `0003`.
 
 ## Reglas clave
 
 1. **Sin dobles reservas:** restricción de exclusión en PostgreSQL
    (`btree_gist` + `tstzrange`) por barbero, solo para citas no canceladas,
    con test de concurrencia.
-2. **La IA no inventa datos:** disponibilidad, precios y citas salen siempre
-   de herramientas.
-3. **Confirmación e identificación** antes de crear, cambiar o cancelar.
-4. **Transparencia:** chat y llamada avisan de que es una IA.
-5. Solo datos ficticios en la demo.
+2. **Fechas:** se guardan en UTC y se muestran en `Europe/Madrid`, con pruebas
+   de cambio de hora.
+3. **La IA no inventa datos:** disponibilidad, precios y citas salen siempre
+   de las 6 herramientas.
+4. **Confirmación:** el asistente repite los datos y pide un "sí" antes de
+   crear, cambiar o cancelar.
+5. **Verificación:** no se cambia ni cancela una cita sin comprobar la
+   identidad (código de reserva + teléfono).
+6. **Transparencia:** el chat y WhatsApp avisan de que responden con una IA.
+7. **Seguridad:** firma obligatoria del webhook de WhatsApp, panel admin
+   protegido, límite de uso del chat y claves solo en `.env`.
+8. **Datos:** solo datos ficticios en la demo.

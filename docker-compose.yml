@@ -23,6 +23,9 @@ services:
     environment:
       # Dentro de la red de Docker la base de datos es `db:5432`.
       DATABASE_URL: postgresql+psycopg://barberia:barberia@db:5432/barberia
+      # Si el chat usa Ollama en el anfitrión, pon en .env:
+      # OLLAMA_BASE_URL=http://host.docker.internal:11434
+      # (en Linux añade extra_hosts: ["host.docker.internal:host-gateway"]).
     ports:
       - "8000:8000"
     depends_on:

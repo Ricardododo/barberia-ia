@@ -10,6 +10,10 @@ Dos formas de levantar Barbería Norte:
    Railway, Fly.io o un VPS) y, si se quiere, PostgreSQL de **Supabase**
    como base de datos externa.
 
+La demo completa sin coste (Ollama local, WhatsApp de prueba de Meta con
+Cloudflare Quick Tunnel y Resend free) está paso a paso en
+[`FREE_DEMO.md`](FREE_DEMO.md).
+
 Claves y secretos van **siempre** en variables de entorno, nunca en el repo.
 
 ## 1. Docker local
@@ -34,6 +38,12 @@ Notas:
 - El servicio `app` sobrescribe `DATABASE_URL` con `db:5432` dentro de la red
   de Docker; el puerto `5433` del host sigue siendo para `uvicorn` local y
   para las pruebas (`TEST_DATABASE_URL`).
+- **Ollama dentro de Docker:** si la app corre en el contenedor y Ollama está
+  en tu máquina, pon `OLLAMA_BASE_URL=http://host.docker.internal:11434` en
+  `.env`. En Docker Desktop funciona directamente; en Linux añade
+  `extra_hosts: ["host.docker.internal:host-gateway"]` al servicio `app`. La
+  forma más sencilla para la demo es dejar solo PostgreSQL en Docker y arrancar
+  la app con `uvicorn` local usando `http://localhost:11434`.
 - La imagen ejecuta `alembic upgrade head` al arrancar (idempotente) y luego
   `uvicorn` con **un solo worker**: el chat, la deduplicación de WhatsApp y
   el planificador de recordatorios viven en memoria del proceso.
@@ -52,16 +62,19 @@ Notas:
 |---|---|
 | `ADMIN_PASSWORD` | Entrar en `/admin` (usuario `dueno` por defecto) |
 | `SESSION_SECRET` | Que las sesiones sobrevivan reinicios |
-| `ANTHROPIC_API_KEY` | Chat con IA y WhatsApp (opcional) |
+| `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | Chat con IA y WhatsApp con Ollama local (sin claves de pago) |
 | `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` | WhatsApp (opcional) |
-| `VAPI_WEBHOOK_SECRET`, `VAPI_PUBLIC_KEY`, `VAPI_ASSISTANT_ID` | Voz web y teléfono con Vapi (opcional) |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Emails de confirmación, cambio, cancelación y recordatorio (opcional) |
 | `WHATSAPP_REMINDER_TEMPLATE`, `WHATSAPP_REMINDER_LANG` | Plantilla aprobada para recordatorios por WhatsApp (opcional) |
 
+`LLM_PROVIDER` es `ollama` por defecto. **Anthropic** queda como opción futura
+desactivada: para usarla pon `LLM_PROVIDER=anthropic` y `ANTHROPIC_API_KEY`
+(las variables están comentadas en `.env.example`; nunca subas la clave al
+repo).
+
 Todas las variables de la app están documentadas en `.env.example` y en la
-tabla del `README.md`. En Vapi y Meta (WhatsApp) las credenciales se
-introducen en sus paneles; en Twilio solo se copian a Vapi al importar el
-número.
+tabla del `README.md`. Las credenciales de Meta (WhatsApp) y Resend se generan
+en sus paneles.
 
 ## 2. Producción con PostgreSQL gestionado (Supabase opcional)
 
@@ -82,16 +95,22 @@ El procedimiento es el mismo para Supabase u otro PostgreSQL gestionado:
    3.14 con `pip install .` y `uvicorn app.main:app --host 0.0.0.0 --port
    $PORT`) con **un solo worker** y las variables de entorno en el panel del
    hosting. Expón el puerto como HTTPS (la app no gestiona TLS).
-4. **Webhooks:** apunta Meta (WhatsApp) y Vapi a
-   `https://<dominio>/webhooks/whatsapp` y `https://<dominio>/webhooks/vapi`.
-   Configura los secretos `WHATSAPP_APP_SECRET` y `VAPI_WEBHOOK_SECRET` con
-   los valores que esperan esos paneles.
-5. **Emails:** verifica un dominio en Resend y usa un `EMAIL_FROM` de ese
-   dominio (en pruebas se admite el remitente de onboarding de Resend).
-6. **Recordatorios:** activa `REMINDER_SCHEDULER_ENABLED=true` (con un solo
+4. **Webhook de WhatsApp:** apunta Meta a
+   `https://<dominio>/webhooks/whatsapp` y configura
+   `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_ACCESS_TOKEN` y
+   `WHATSAPP_PHONE_NUMBER_ID`. El webhook exige la firma `X-Hub-Signature-256`
+   (fail closed sin app secret).
+5. **Chat con IA:** Ollama debe ser accesible desde el proceso de la app
+   (`OLLAMA_BASE_URL`). En un hosting gestionado no corre Ollama por defecto:
+   despliega Ollama en una máquina/servicio alcanzable o activa la opción
+   futura de Anthropic (`LLM_PROVIDER=anthropic` + `ANTHROPIC_API_KEY`).
+6. **Emails:** verifica un dominio en Resend y usa un `EMAIL_FROM` de ese
+   dominio (en pruebas se admite el remitente de onboarding de Resend, que
+   solo llega al correo propietario de la cuenta).
+7. **Recordatorios:** activa `REMINDER_SCHEDULER_ENABLED=true` (con un solo
    worker) o programa `python -m app.automation.reminders` cada 15 minutos
    en un cron/worker del hosting.
-7. **Salud:** el healthcheck es `GET /health`.
+8. **Salud:** el healthcheck es `GET /health`.
 
 Si Supabase u otro proveedor limita las conexiones, usa el pooler en modo
 sesión y un solo proceso de app; para más tráfico, separa el planificador en
@@ -106,8 +125,12 @@ deduplicación pasen a almacenamiento compartido.
   muestra datos reales.
 - En `/admin/horarios` se pueden añadir tramos y bloqueos, y la granularidad
   de huecos cambia en `/admin/agenda`.
-- Una cita reservada por web o chat queda con su estado y canal contados en
-  `/admin/metricas`; marcarla como completada actualiza los ingresos.
+- Con Ollama arrancado, `/chat` responde y crea citas con canal `chat`
+  (y WhatsApp con canal `whatsapp`); si Ollama no está accesible, el chat
+  muestra un aviso sin romper la web.
+- Una cita reservada por web, chat o WhatsApp queda con su estado y canal
+  contados en `/admin/metricas`; marcarla como completada actualiza los
+  ingresos.
 - Con `RESEND_API_KEY` la cita con email recibe su confirmación y, dentro de
   las `REMINDER_HOURS_BEFORE` horas previas, un recordatorio (y solo uno).
 - Con `WHATSAPP_REMINDER_TEMPLATE` definida, el recordatorio también se envía
