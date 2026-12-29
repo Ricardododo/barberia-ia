@@ -89,7 +89,8 @@ uvicorn app.main:app --reload
 
 Comprobaciones rápidas:
 
-- <http://127.0.0.1:8000/> — servicios y reserva web.
+- <http://127.0.0.1:8000/> — portada Norte Atelier con servicios, barberos y
+  accesos a reserva web, chat con IA y WhatsApp (si hay número público).
 - <http://127.0.0.1:8000/chat> — chat con aviso de IA; prueba «quiero un corte
   el jueves a las 10» y confirma con «sí».
 - <http://127.0.0.1:8000/admin/login> — panel del Dueño con `ADMIN_USER` /
@@ -114,6 +115,10 @@ Comprobaciones rápidas:
    seguridad.
 6. Elige un texto cualquiera para el verify token y ponlo en
    `WHATSAPP_VERIFY_TOKEN` y en el panel de Meta.
+7. Para que la portada y el flujo de reserva muestren los botones de WhatsApp
+   (`https://wa.me/<número>`), pon en `WHATSAPP_PUBLIC_PHONE` el número al que
+   quieres que escriba el cliente, solo con dígitos y prefijo de país (por
+   ejemplo `34600111222`). Si lo dejas vacío, la web oculta esos botones.
 
 En **WhatsApp → API Setup → To**, añade tu número de teléfono como
 destinatario autorizado y verifica el código que te llega por WhatsApp. En la
@@ -198,6 +203,8 @@ Notas:
 
 ## 8. Lista de comprobación de la demo
 
+- [ ] Ver los botones Reservar cita, Hablar con la IA y WhatsApp en la portada
+      y la ayuda contextual en `/reservar`, `/cita`, confirmación y `/chat`.
 - [ ] Reservar desde el formulario web y ver la cita en `/confirmacion/<código>`.
 - [ ] Cambiar y cancelar desde `/cita` con código + teléfono.
 - [ ] Reservar desde `/chat` confirmando con «sí»; cancelar otra cita con
@@ -218,6 +225,7 @@ Notas:
 | Meta no verifica el webhook | El verify token no coincide, `uvicorn` no está activo o la URL del túnel es vieja. Reinicia el túnel y actualiza la URL en Meta. |
 | WhatsApp devuelve 403 en el POST | `WHATSAPP_APP_SECRET` vacío o incorrecto (la firma es obligatoria). |
 | WhatsApp no contesta | Número destinatario no autorizado, token caducado, `WHATSAPP_PHONE_NUMBER_ID` incorrecto o fuera de la ventana de 24 h. Mira los logs de `uvicorn`. |
+| No aparecen los botones de WhatsApp en la web | `WHATSAPP_PUBLIC_PHONE` está vacío o no tiene dígitos con prefijo de país. Reinicia `uvicorn` tras cambiarlo. |
 | Resend da error de dominio | Sin dominio verificado solo puedes enviar a tu correo propietario con `onboarding@resend.dev`. |
 | No llegan recordatorios | `REMINDER_SCHEDULER_ENABLED=true`, un solo worker y la cita dentro de la ventana. Fuera de 24 h de WhatsApp hace falta plantilla aprobada. |
 | App en Docker no llega a Ollama | Usa `OLLAMA_BASE_URL=http://host.docker.internal:11434` (en Linux añade `extra_hosts: ["host.docker.internal:host-gateway"]`). Lo más simple es PostgreSQL en Docker y la app con `uvicorn` local. |
