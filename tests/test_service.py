@@ -1,4 +1,4 @@
-"""Pruebas de la capa de servicio (la que usarán web, chat y voz)."""
+"""Pruebas de la capa de servicio (la que usan web, chat y WhatsApp)."""
 
 from datetime import date, datetime
 

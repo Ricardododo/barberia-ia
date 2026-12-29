@@ -25,14 +25,26 @@ templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 _limiter = chat_agent.RateLimiter()
 
-NOT_CONFIGURED = (
-    "El chat con IA no está configurado en esta demo (falta ANTHROPIC_API_KEY). "
-    "Puedes reservar con el formulario web o gestionar tu cita en «Mi cita»."
-)
 TOO_MANY = (
     "Has enviado demasiados mensajes seguidos. Espera unos minutos o "
     "reserva desde el formulario web."
 )
+
+
+def _not_configured() -> str:
+    """Aviso claro según el proveedor de IA configurado."""
+    settings = get_settings()
+    provider = (settings.llm_provider or "").strip().lower()
+    if provider == "anthropic":
+        reason = "falta ANTHROPIC_API_KEY con LLM_PROVIDER=anthropic"
+    elif provider == "ollama":
+        reason = "revisa OLLAMA_BASE_URL y que Ollama esté disponible"
+    else:
+        reason = f"LLM_PROVIDER no válido: {settings.llm_provider!r}"
+    return (
+        f"El chat con IA no está configurado en esta demo ({reason}). "
+        "Puedes reservar con el formulario web o gestionar tu cita en «Mi cita»."
+    )
 
 
 def _chat_id(request: Request) -> str:
@@ -63,7 +75,7 @@ def chat_page(
         {
             "configured": agent is not None,
             "transcript": transcript,
-            "notice": None if agent is not None else NOT_CONFIGURED,
+            "notice": None if agent is not None else _not_configured(),
         },
     )
 
@@ -89,7 +101,7 @@ def chat_send(
         )
     if agent is None:
         return _exchange(
-            request, user_text=text, reply=None, error=None, notice=NOT_CONFIGURED
+            request, user_text=text, reply=None, error=None, notice=_not_configured()
         )
 
     settings = get_settings()

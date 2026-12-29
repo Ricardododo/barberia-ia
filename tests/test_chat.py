@@ -1,14 +1,17 @@
-"""Pruebas del chat con IA (fase 4) con un cliente falso del modelo.
+"""Pruebas del chat con IA (fase 4) con un proveedor falso del modelo.
 
-Nunca se llama a la API real: se inyecta un `FakeClient` en el `ChatAgent`
+Nunca se llama a la API real: se inyecta un `FakeProvider` en el `ChatAgent`
 y se comprueba que las herramientas usan la agenda real y respetan las
 reglas (confirmación, identidad, límite de uso).
 """
 
+import json
+from copy import deepcopy
 from datetime import datetime, time
 from itertools import count
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
@@ -43,41 +46,38 @@ TOOL_NAMES = {
 _ids = count(1)
 
 
-# --- Cliente falso del modelo -----------------------------------------------
+# --- Proveedor falso del modelo ---------------------------------------------
 
 
-def text_block(text: str) -> SimpleNamespace:
-    return SimpleNamespace(type="text", text=text)
-
-
-def tool_use(tool_name: str, /, **args) -> SimpleNamespace:
-    return SimpleNamespace(
-        type="tool_use", id=f"toolu_{next(_ids):04d}", name=tool_name, input=args
+def tool_use(tool_name: str, /, **args) -> chat_agent.ToolCall:
+    return chat_agent.ToolCall(
+        id=f"call_{next(_ids):04d}", name=tool_name, arguments=args
     )
 
 
-def tool_turn(*calls, text: str | None = None) -> SimpleNamespace:
-    blocks = [text_block(text)] if text else []
-    blocks.extend(calls)
-    return SimpleNamespace(stop_reason="tool_use", content=blocks)
+def tool_turn(*calls, text: str | None = None) -> chat_agent.ModelReply:
+    return chat_agent.ModelReply(text=text or "", tool_calls=list(calls))
 
 
-def text_turn(text: str) -> SimpleNamespace:
-    return SimpleNamespace(stop_reason="end_turn", content=[text_block(text)])
+def text_turn(text: str) -> chat_agent.ModelReply:
+    return chat_agent.ModelReply(text=text)
 
 
-class FakeClient:
+class FakeProvider:
     """Guion de respuestas del modelo; registra las peticiones recibidas."""
 
     def __init__(self, responses):
         self._responses = list(responses)
         self.requests: list[dict] = []
-        self.messages = self
 
-    def create(self, **kwargs):
-        # Copia de la lista: el agente sigue añadiendo mensajes después.
+    def complete(self, *, messages, system, tools_spec):
+        # Copia profunda: el agente sigue añadiendo mensajes después.
         self.requests.append(
-            {**kwargs, "messages": [dict(message) for message in kwargs["messages"]]}
+            {
+                "messages": deepcopy(messages),
+                "system": system,
+                "tools": deepcopy(tools_spec),
+            }
         )
         if not self._responses:
             raise AssertionError("El agente pidió más respuestas de las guionizadas")
@@ -88,19 +88,21 @@ class FakeClient:
 
 
 def tool_results(request: dict) -> list[dict]:
-    """Bloques tool_result del último mensaje enviado al modelo."""
-    content = request["messages"][-1]["content"]
-    assert isinstance(content, list)
-    return [block for block in content if block.get("type") == "tool_result"]
+    """Mensajes `tool` del final de la última petición enviada al modelo."""
+    results = []
+    for message in reversed(request["messages"]):
+        if message.get("role") == "tool":
+            results.insert(0, message)
+        elif results:
+            break
+    return results
 
 
-def install_agent(*responses) -> FakeClient:
-    fake = FakeClient(responses)
+def install_agent(*responses) -> FakeProvider:
+    fake = FakeProvider(responses)
     agent = chat_agent.ChatAgent(
         fake,
         chat_agent.ConversationStore(max_messages=40, ttl_seconds=3600),
-        model="claude-test",
-        max_tokens=512,
     )
     app.dependency_overrides[chat_agent.get_agent] = lambda: agent
     return fake
@@ -152,12 +154,15 @@ def test_chat_page_advises_it_is_an_ai(client):
     assert 'hx-post="/chat"' in response.text
 
 
-def test_chat_without_api_key_is_unavailable(client, monkeypatch):
-    monkeypatch.setattr(get_settings(), "anthropic_api_key", "")
+def test_chat_without_anthropic_key_is_unavailable(client, monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "llm_provider", "anthropic")
+    monkeypatch.setattr(settings, "anthropic_api_key", "")
 
     page = client.get("/chat")
     assert page.status_code == 200
     assert "no está configurado" in page.text
+    assert "ANTHROPIC_API_KEY" in page.text
     assert 'hx-post="/chat"' not in page.text  # sin formulario activo
 
     sent = client.post("/chat", data={"message": "hola"})
@@ -224,10 +229,10 @@ def test_tools_sent_to_model_and_disclaimer_in_system_prompt(client, session):
 
     request = fake.requests[0]
     assert {tool["name"] for tool in request["tools"]} == TOOL_NAMES
-    assert request["tool_choice"]["disable_parallel_tool_use"] is True
+    assert all(tool["input_schema"]["type"] == "object" for tool in request["tools"])
     assert "No inventes NUNCA datos" in request["system"]
     assert "Confirmación" in request["system"]
-    assert request["model"] == "claude-test"
+    assert request["messages"][0] == {"role": "user", "content": "hola"}
 
 
 def test_list_services_returns_real_prices(client, session):
@@ -476,27 +481,265 @@ def test_unknown_tool_is_rejected(client, session):
 
 
 def test_conversation_keeps_tool_pairs_when_trimming():
-    """Recortar el historial no deja tool_use sin su tool_result."""
+    """Recortar el historial no deja tool_calls sin su mensaje tool."""
     conversation = chat_agent.Conversation()
-    tool_use_block = SimpleNamespace(
-        type="tool_use", id="t1", name="list_services", input={}
-    )
     conversation.messages = [
         {"role": "user", "content": "hola"},
-        {"role": "assistant", "content": [text_block("hola")]},
+        {"role": "assistant", "content": "hola"},
         {"role": "user", "content": "quiero cita"},
-        {"role": "assistant", "content": [tool_use_block]},
-        {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1"}]},
-        {"role": "assistant", "content": [text_block("listo")]},
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [{"id": "t1", "name": "list_services", "arguments": {}}],
+        },
+        {
+            "role": "tool",
+            "tool_call_id": "t1",
+            "name": "list_services",
+            "content": "lista",
+            "is_error": False,
+        },
+        {"role": "assistant", "content": "listo"},
         {"role": "user", "content": "gracias"},
-        {"role": "assistant", "content": [text_block("de nada")]},
+        {"role": "assistant", "content": "de nada"},
     ]
     chat_agent._trim_messages(conversation.messages, 6)
 
     assert len(conversation.messages) == 6
-    # Corta en el primer mensaje de usuario de texto: la pareja tool_use /
-    # tool_result sigue completa.
+    # Corta en el primer mensaje de usuario de texto: la pareja
+    # assistant/tool_calls y tool sigue completa.
     assert conversation.messages[0] == {"role": "user", "content": "quiero cita"}
-    assert conversation.messages[1]["content"][0].id == "t1"
-    assert conversation.messages[2]["content"][0]["tool_use_id"] == "t1"
+    assert conversation.messages[1]["tool_calls"][0]["id"] == "t1"
+    assert conversation.messages[2]["tool_call_id"] == "t1"
     assert isinstance(conversation.messages[0]["content"], str)
+
+
+# --- Proveedores: Ollama activo y Anthropic como opción futura ---------------
+
+
+def test_ollama_provider_builds_payload_and_parses_tool_calls():
+    """Ollama recibe /api/chat con stream=false y herramientas en formato function."""
+    captured: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(
+            200,
+            json={
+                "message": {
+                    "role": "assistant",
+                    "content": "Voy a mirar los servicios.",
+                    "tool_calls": [
+                        {
+                            "function": {
+                                "name": "list_services",
+                                "arguments": {},
+                            }
+                        },
+                        {
+                            "function": {
+                                "name": "check_availability",
+                                "arguments": json.dumps(
+                                    {"service_id": 1, "date": DAY, "staff_id": None}
+                                ),
+                            }
+                        },
+                    ],
+                }
+            },
+        )
+
+    provider = chat_agent.OllamaProvider(
+        base_url="http://ollama.test:11434/",
+        model="llama3.1:8b",
+        timeout=15,
+        num_ctx=4096,
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    reply = provider.complete(
+        messages=[{"role": "user", "content": "hola"}],
+        system="Eres la asistente.",
+        tools_spec=[
+            {
+                "name": "list_services",
+                "description": "Lista servicios",
+                "input_schema": {"type": "object", "properties": {}},
+            }
+        ],
+    )
+
+    assert captured["url"] == "http://ollama.test:11434/api/chat"
+    body = captured["body"]
+    assert body["model"] == "llama3.1:8b"
+    assert body["stream"] is False
+    assert body["options"] == {"num_ctx": 4096}
+    assert body["messages"][0] == {"role": "system", "content": "Eres la asistente."}
+    assert body["messages"][1] == {"role": "user", "content": "hola"}
+    assert body["tools"] == [
+        {
+            "type": "function",
+            "function": {
+                "name": "list_services",
+                "description": "Lista servicios",
+                "parameters": {"type": "object", "properties": {}},
+            },
+        }
+    ]
+    assert reply.text == "Voy a mirar los servicios."
+    assert [call.name for call in reply.tool_calls] == [
+        "list_services",
+        "check_availability",
+    ]
+    assert reply.tool_calls[0].id.startswith("call_")
+    assert reply.tool_calls[1].arguments == {
+        "service_id": 1,
+        "date": DAY,
+        "staff_id": None,
+    }
+
+
+def test_ollama_messages_convert_tool_history():
+    messages = [
+        {"role": "user", "content": "quiero cita"},
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {"id": "c1", "name": "list_services", "arguments": {"x": 1}}
+            ],
+        },
+        {
+            "role": "tool",
+            "tool_call_id": "c1",
+            "name": "list_services",
+            "content": "Corte",
+            "is_error": False,
+        },
+    ]
+
+    converted = chat_agent._to_ollama_messages(messages)
+
+    assert converted[0] == {"role": "user", "content": "quiero cita"}
+    assert converted[1]["role"] == "assistant"
+    assert converted[1]["tool_calls"][0]["function"]["name"] == "list_services"
+    assert converted[1]["tool_calls"][0]["function"]["arguments"] == {"x": 1}
+    assert converted[2] == {
+        "role": "tool",
+        "tool_name": "list_services",
+        "content": "Corte",
+    }
+
+
+def test_ollama_unavailable_becomes_friendly_chat_error():
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused", request=request)
+
+    provider = chat_agent.OllamaProvider(
+        base_url="http://ollama.test:11434",
+        model="llama3.1:8b",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    agent = chat_agent.ChatAgent(
+        provider,
+        chat_agent.ConversationStore(max_messages=40, ttl_seconds=3600),
+    )
+    with pytest.raises(chat_agent.ChatError, match="No he podido contactar"):
+        agent.reply(chat_id="sin-ollama", user_text="hola", session=None)
+    # La vuelta fallida no deja rastro en el historial.
+    assert agent.store.transcript("sin-ollama") == []
+
+
+def test_build_provider_selects_ollama_by_default(monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "llm_provider", "ollama")
+    monkeypatch.setattr(settings, "ollama_model", "llama3.1:8b")
+
+    provider = chat_agent.build_provider()
+
+    assert isinstance(provider, chat_agent.OllamaProvider)
+    assert provider.model == "llama3.1:8b"
+    assert provider.base_url == settings.ollama_base_url.rstrip("/")
+
+
+def test_build_provider_anthropic_needs_key_and_builds_when_present(monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "llm_provider", "anthropic")
+    monkeypatch.setattr(settings, "anthropic_api_key", "")
+    assert chat_agent.build_provider() is None
+
+    monkeypatch.setattr(settings, "anthropic_api_key", "sk-ant-test")
+    monkeypatch.setattr(settings, "anthropic_model", "claude-test")
+    provider = chat_agent.build_provider()
+    assert isinstance(provider, chat_agent.AnthropicProvider)
+    assert provider.model == "claude-test"
+
+
+def test_anthropic_provider_converts_messages_and_parses_blocks():
+    """La opción futura mantiene bloques tool_use/tool_result de Anthropic."""
+    captured: dict = {}
+
+    class FakeAnthropicClient:
+        def __init__(self):
+            self.messages = self
+
+        def create(self, **kwargs):
+            captured.update(kwargs)
+            return SimpleNamespace(
+                content=[
+                    SimpleNamespace(type="text", text="Listo."),
+                    SimpleNamespace(
+                        type="tool_use",
+                        id="toolu_1",
+                        name="list_services",
+                        input={},
+                    ),
+                ]
+            )
+
+    provider = chat_agent.AnthropicProvider(
+        FakeAnthropicClient(), model="claude-test", max_tokens=256
+    )
+    reply = provider.complete(
+        messages=[
+            {"role": "user", "content": "hola"},
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [{"id": "t1", "name": "list_services", "arguments": {}}],
+            },
+            {
+                "role": "tool",
+                "tool_call_id": "t1",
+                "name": "list_services",
+                "content": "Corte",
+                "is_error": False,
+            },
+        ],
+        system="Eres la asistente.",
+        tools_spec=[
+            {
+                "name": "list_services",
+                "description": "Lista servicios",
+                "input_schema": {"type": "object", "properties": {}},
+            }
+        ],
+    )
+
+    assert captured["model"] == "claude-test"
+    assert captured["max_tokens"] == 256
+    assert captured["system"] == "Eres la asistente."
+    assert captured["messages"][1]["content"][0] == {
+        "type": "tool_use",
+        "id": "t1",
+        "name": "list_services",
+        "input": {},
+    }
+    assert captured["messages"][2]["content"][0] == {
+        "type": "tool_result",
+        "tool_use_id": "t1",
+        "content": "Corte",
+        "is_error": False,
+    }
+    assert reply.text == "Listo."
+    assert reply.tool_calls[0].name == "list_services"

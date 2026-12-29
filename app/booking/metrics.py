@@ -19,7 +19,7 @@ from app.catalog.models import Staff, TimeOff, WorkingHours
 from app.core.time import business_tz, to_local, to_utc
 
 STATUSES = ("booked", "cancelled", "completed", "no_show")
-CHANNELS = ("web", "chat", "whatsapp", "voice", "phone")
+CHANNELS = ("web", "chat", "whatsapp")
 STATUS_LABELS = {
     "booked": "Reservadas",
     "cancelled": "Canceladas",
@@ -30,8 +30,6 @@ CHANNEL_LABELS = {
     "web": "Web",
     "chat": "Chat con IA",
     "whatsapp": "WhatsApp",
-    "voice": "Voz (navegador)",
-    "phone": "Teléfono",
 }
 
 

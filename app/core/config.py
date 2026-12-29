@@ -27,8 +27,15 @@ class Settings(BaseSettings):
     session_secret: str = ""
     session_max_age: int = 8 * 3600  # 8 horas
 
-    # Chat con IA (fase 4): la clave NUNCA va al repo, va en .env.
-    # Sin clave el chat se muestra como "no disponible" y no rompe.
+    # Chat con IA (fase 4): Ollama local es el proveedor activo por defecto.
+    # Anthropic queda como opción futura (LLM_PROVIDER=anthropic + clave).
+    # Las claves NUNCA van al repo, van en .env.
+    llm_provider: str = "ollama"
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_model: str = "llama3.1:8b"
+    ollama_timeout: float = 60.0
+    ollama_num_ctx: int = 8192
+    # Opción futura: Anthropic (desactivada mientras LLM_PROVIDER sea ollama).
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-haiku-5-5"  # rápido y barato (0,10 $/MTok)
     anthropic_max_tokens: int = 1024
@@ -52,19 +59,6 @@ class Settings(BaseSettings):
     # Deduplicación de mensajes entrantes (Meta reintenta hasta 7 días).
     whatsapp_dedupe_ttl: int = 86400  # 24 horas
     whatsapp_dedupe_max: int = 5000
-
-    # Vapi (fases 6 y 7): voz desde el navegador y teléfono. La clave pública
-    # y el id del asistente web van en el HTML; el secreto del webhook es
-    # obligatorio para aceptar eventos (fail closed). Todo se configura por
-    # .env, nunca en git.
-    vapi_public_key: str = ""
-    vapi_assistant_id: str = ""
-    vapi_webhook_secret: str = ""
-    # Límite de uso de la voz: duración máxima de llamada y peticiones.
-    # Configura también maxDurationSeconds en el asistente de Vapi.
-    vapi_max_call_seconds: int = 300  # 5 minutos
-    vapi_rate_limit: int = 60
-    vapi_rate_window: int = 600  # segundos (10 minutos)
 
     # Emails transaccionales con Resend (fase 8): la clave NUNCA va al repo.
     # Sin RESEND_API_KEY (o sin EMAIL_FROM) los emails se omiten sin romper.

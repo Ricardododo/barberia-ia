@@ -653,7 +653,7 @@ def test_metrics_page_shows_real_data(client, session):
         starts_local=datetime(2027, 6, 3, 10, 0),
         code="MET001",
         status="completed",
-        channel="voice",
+        channel="chat",
     )
     add_appointment(
         session,
@@ -662,7 +662,7 @@ def test_metrics_page_shows_real_data(client, session):
         starts_local=datetime(2027, 6, 3, 11, 0),
         code="MET002",
         status="booked",
-        channel="phone",
+        channel="whatsapp",
     )
     session.commit()
     _login_ok(client)
@@ -672,6 +672,9 @@ def test_metrics_page_shows_real_data(client, session):
     assert "Métricas" in page.text
     assert "25.00" in page.text
     assert "Completadas" in page.text
-    assert "Teléfono" in page.text
+    assert "Chat con IA" in page.text
+    assert "WhatsApp" in page.text
+    assert "Voz" not in page.text
+    assert "Teléfono" not in page.text
     assert "MET002" in page.text
     assert "Ocupación" in page.text
