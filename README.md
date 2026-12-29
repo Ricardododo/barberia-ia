@@ -22,26 +22,49 @@ La web, el chat, «Mi cita» y el panel admin comparten el sistema visual
 **Norte Atelier** (espresso, crema y terracota; DM Serif Display + DM Sans).
 Las imágenes son locales y gratuitas; créditos en [`docs/IMAGES.md`](docs/IMAGES.md).
 
+**Qué puedes probar en la demo**
+
+- **Web:** elegir servicio, barbero, día y hora entre los huecos reales de la
+  agenda; reservar, cambiar de hora o cancelar con código de reserva y teléfono.
+- **Chat con IA:** pedir un corte con lenguaje natural; el asistente consulta
+  la agenda real, repite los datos y pide confirmación antes de reservar,
+  cambiar o cancelar.
+- **WhatsApp:** escribir al número de prueba de Meta y reservar o cancelar con
+  el mismo asistente, las mismas herramientas y la misma agenda.
+- **Panel del Dueño:** agenda por barbero, servicios con descripción y precio,
+  barberos, horarios, bloqueos, granularidad de huecos y métricas reales.
+- **Ayuda contextual:** botones de chat y WhatsApp (si hay número público) en
+  portada, reserva, «Mi cita», confirmación y chat.
+
+La demo completa está pensada para funcionar **sin claves de pago**:
+PostgreSQL en Docker, Ollama local para el chat, WhatsApp Cloud API en entorno
+de prueba de Meta con Cloudflare Quick Tunnel y Resend en plan gratuito.
+Anthropic se conserva como opción futura desactivada. La guía paso a paso está
+en [`docs/FREE_DEMO.md`](docs/FREE_DEMO.md).
+
 ## Stack
 
-- **FastAPI + Pydantic** — API
+- **FastAPI + Pydantic** — API y validación
 - **SQLAlchemy 2 + Alembic** — ORM y migraciones
-- **PostgreSQL 18** (Docker en local) — base de datos
-- **Jinja2 + HTMX + Tailwind** — plantillas (fase 2)
-- **Ollama local** (tool use vía `/api/chat`) — chat activo (fase 4)
+- **PostgreSQL 18** (Docker en local) — base de datos con restricción de exclusión
+- **Jinja2 + HTMX + Tailwind** — plantillas y actualizaciones parciales
+- **CSS propio Norte Atelier** — diseño, tokens y componentes en `app/static/app.css`
+- **Ollama local** (tool use vía `/api/chat`) — chat activo
 - **Anthropic** (SDK y `LLM_PROVIDER=anthropic`) — opción futura, desactivada
   por defecto y comentada en `.env.example`
-- **WhatsApp Cloud API** — webhook firmado y respuestas (fase 5)
+- **WhatsApp Cloud API** — webhook firmado y respuestas
 - **pytest + Ruff** — pruebas y lint
-- **APScheduler** — recordatorios de citas (fase 8)
-- **Resend** — emails transaccionales (fase 8)
-- **Docker** — `Dockerfile` de la app y `docker-compose.yml` con PostgreSQL (fase 8)
+- **APScheduler** — recordatorios de citas
+- **Resend** — emails transaccionales
+- **Docker** — `Dockerfile` de la app y `docker-compose.yml` con PostgreSQL
 
 ## Arquitectura
 
-Todas las entradas (web, chat, WhatsApp y admin) usan la misma lógica de
-negocio (`app/booking/service.py`) y la misma agenda; ninguna inventa datos ni
-escribe citas por su cuenta.
+Una sola aplicación FastAPI organizada por capas. Las entradas (formulario web,
+chat, WhatsApp y panel admin) no contienen lógica de negocio: llaman a
+`booking/service.py` o a `catalog/service.py`, que usan el repositorio y
+PostgreSQL. Así todas las entradas consultan y modifican la misma agenda y
+respetan las mismas reglas.
 
 ```mermaid
 flowchart LR
@@ -63,6 +86,65 @@ flowchart LR
     AROUTER --> METRICS[booking/metrics] --> DB
     SCHED[APScheduler] --> AUTO
 ```
+
+### Capas
+
+| Capa | Módulos | Responsabilidad |
+|---|---|---|
+| Presentación | `app/templates/`, `app/static/`, `app/core/templating.py` | Plantillas Jinja2, CSS Norte Atelier, imágenes locales y helpers de retratos/enlaces `wa.me` |
+| Entradas web | `app/booking/router.py` | Reserva, consulta de huecos, gestión y cancelación por formulario |
+| Entrada chat | `app/ai/router.py`, `app/ai/agent.py`, `app/ai/tools.py` | Conversación con proveedor intercambiable y 6 herramientas de reserva |
+| Entrada WhatsApp | `app/whatsapp/` | Webhook firmado, deduplicación por `wamid`, contexto por número y envío por Graph API |
+| Panel admin | `app/admin/` | Login con sesión firmada, agenda, catálogo, horarios y métricas |
+| Dominio y datos | `app/booking/`, `app/catalog/`, `migrations/` | Disponibilidad, citas, clientes, servicios, barberos, horarios y bloqueos |
+| Automatización | `app/automation/` | Emails best-effort con Resend y recordatorios idempotentes con APScheduler |
+
+### Flujo de una reserva
+
+1. La entrada (web, chat o WhatsApp) valida la petición y llama a
+   `booking/service.py`.
+2. El servicio comprueba la disponibilidad real con `booking/availability.py`
+   y `booking/repository.py`, teniendo en cuenta horarios semanales, bloqueos,
+   duración del servicio, zona horaria `Europe/Madrid` y citas existentes.
+3. Al crear o mover una cita, PostgreSQL garantiza con una restricción de
+   exclusión (`btree_gist` + `tstzrange`) que no haya dos citas activas para el
+   mismo barbero en el mismo tramo. Si dos personas compiten por el hueco, solo
+   una reserva prospera y la otra recibe un aviso para elegir otro hueco.
+4. La cita se guarda en UTC con su canal (`web`, `chat` o `whatsapp`) y se
+   disparan los efectos secundarios configurados: email de confirmación o
+   cambio (Resend) y recordatorio posterior (APScheduler).
+5. La respuesta vuelve a la plantilla o al canal correspondiente. En el chat y
+   WhatsApp, el asistente repite los datos y exige un "sí" explícito antes de
+   crear, cambiar o cancelar; para modificar una cita pide código de reserva y
+   teléfono.
+
+### Modelo de datos
+
+| Tabla | Contenido |
+|---|---|
+| `services` | Nombre, descripción breve (máx. 240 caracteres), duración y precio |
+| `staff` | Barberos activos o inactivos |
+| `staff_services` | Qué servicios realiza cada barbero |
+| `working_hours` | Horario semanal por barbero |
+| `time_off` | Vacaciones y bloqueos puntuales |
+| `customers` | Nombre, teléfono y email |
+| `appointments` | Cliente, barbero, servicio, inicio/fin en UTC, estado y canal (`web`, `chat`, `whatsapp`) |
+| `settings` | Ajustes del negocio, como la granularidad de huecos |
+
+### Presentación y asistentes
+
+- **Plantillas compartidas:** `app/core/templating.py` centraliza Jinja2 y los
+  helpers `to_local`, `staff_photo`, `staff_initials` y `whatsapp_url`.
+- **WhatsApp público:** si `WHATSAPP_PUBLIC_PHONE` tiene dígitos con prefijo de
+  país, el servidor genera enlaces `https://wa.me/<número>?text=...`; si está
+  vacío, los botones de WhatsApp no se muestran.
+- **IA sin datos inventados:** el agente solo usa `list_services`,
+  `check_availability`, `create_booking`, `reschedule_booking`,
+  `cancel_booking` y `handoff_to_human`; los precios, huecos y citas salen
+  siempre de `booking/service.py`.
+- **Transparencia:** el chat y WhatsApp avisan al inicio de que responde una
+  IA. Las pruebas usan proveedores falsos o `httpx.MockTransport`: nunca llaman
+  a Ollama, Anthropic, Meta ni Resend.
 
 ## Requisitos
 
@@ -145,11 +227,12 @@ canales (`web`, `chat` y `whatsapp`) y todos los estados (`booked`,
 `/cita` usa el código y el teléfono de su cliente; por ejemplo `SEED01` con
 `+34600111222`.
 
-### Rutas web (fase 2)
+### Rutas web
 
 | Ruta | Qué hace |
 |---|---|
-| `GET /` | Servicios activos |
+| `GET /health` | Comprobación de salud de la API |
+| `GET /` | Portada Norte Atelier: servicios activos con descripción, equipo y accesos a los canales |
 | `GET /reservar?service_id=N` | Formulario: barbero, día y huecos (htmx) |
 | `GET /huecos?service_id&day[&staff_id]` | Parcial con las horas libres de un día |
 | `POST /reservar` | Crea la cita → `/confirmacion/<código>` |
@@ -158,7 +241,7 @@ canales (`web`, `chat` y `whatsapp`) y todos los estados (`booked`,
 | `POST /cita/<código>/cambiar` | Cambia de hueco tras verificar |
 | `POST /cita/<código>/cancelar` | Cancela y libera el hueco |
 
-### Rutas del panel admin (fases 3 y 8, requieren login)
+### Rutas del panel admin (requieren login)
 
 | Ruta | Qué hace |
 |---|---|
@@ -186,7 +269,7 @@ pendientes; la ocupación de los próximos 7 días se calcula con el horario
 semanal de los barberos activos menos sus bloqueos. Las métricas solo leen la
 agenda, no la modifican.
 
-### Rutas del chat con IA (fase 4)
+### Rutas del chat con IA
 
 | Ruta | Qué hace |
 |---|---|
@@ -209,14 +292,14 @@ antes de crear, cambiar o cancelar.
   comentadas en `.env.example`). Si falta la clave, el chat se muestra como no
   disponible.
 
-### Rutas del webhook de WhatsApp (fase 5)
+### Rutas del webhook de WhatsApp
 
 | Ruta | Qué hace |
 |---|---|
 | `GET /webhooks/whatsapp` | Handshake de Meta: devuelve `hub.challenge` si `hub.verify_token` coincide |
 | `POST /webhooks/whatsapp` | Recibe eventos firmados con `X-Hub-Signature-256`, ignora duplicados y responde por la Graph API |
 
-- Reutiliza el agente y las herramientas de la fase 4 con canal `whatsapp`
+- Reutiliza el agente y las mismas herramientas del chat con canal `whatsapp`
   (la cita se guarda con `channel="whatsapp"`); el contexto se guarda por
   número (`wa:<número>`).
 - La firma HMAC-SHA256 del cuerpo crudo es obligatoria: sin `WHATSAPP_APP_SECRET`
@@ -228,7 +311,7 @@ antes de crear, cambiar o cancelar.
   amable) y hay límite de uso por número (`CHAT_RATE_LIMIT` / `CHAT_RATE_WINDOW`).
 - Al responder a un mensaje entrante estamos dentro de la ventana de atención
   de 24 h, así que se puede usar texto libre. Fuera de esa ventana Meta solo
-  admite plantillas aprobadas (afecta a los recordatorios de la fase 8).
+  admite plantillas aprobadas (afecta a los recordatorios).
 - Para probarlo con Meta: exponer la app por HTTPS público (por ejemplo con
   Cloudflare Quick Tunnel, gratis y sin cuenta), poner
   `https://<host>/webhooks/whatsapp` como Callback URL con el verify token y
@@ -236,7 +319,7 @@ antes de crear, cambiar o cancelar.
   [`docs/FREE_DEMO.md`](docs/FREE_DEMO.md). En pruebas locales se usa
   `TestClient` con firmas calculadas, sin llamar a Meta ni a Ollama.
 
-### Emails y recordatorios (fase 8)
+### Emails y recordatorios
 
 - **Emails transaccionales con Resend:** al crear, cambiar o cancelar una
   cita (por web, chat o WhatsApp) se envía un email al cliente si tiene email
@@ -353,32 +436,28 @@ docker-compose.yml   # PostgreSQL 18 + app
 - Claves y secretos solo en variables de entorno o en los paneles de Resend y
   Meta; nunca en el repositorio.
 
-## Fases
+## Estado del proyecto
 
-- [x] **1. Base:** esqueleto, docker-compose, modelos, primera migración,
-      datos de ejemplo y cálculo de huecos.
-- [x] **2. Reserva web:** reservar, cambiar y cancelar con Jinja2, HTMX y
+- [x] **Base:** esqueleto, `docker-compose`, modelos, primera migración, datos
+      de ejemplo y cálculo de huecos.
+- [x] **Reserva web:** reservar, cambiar y cancelar con Jinja2, HTMX y
       Tailwind, con verificación por teléfono.
-- [x] **3. Panel admin:** login con sesión firmada, agenda por barbero y
-      gestión de servicios.
-- [x] **4. Chat con IA:** agente con tool use sobre `booking/service` y las
+- [x] **Panel del Dueño:** login con sesión firmada, agenda por barbero,
+      catálogo de servicios y gestión de barberos, horarios y bloqueos.
+- [x] **Chat con IA:** agente con tool use sobre `booking/service` y las
       reglas de confirmación, identidad, transparencia y límite de uso. Ollama
       es el proveedor activo; Anthropic queda como opción futura.
-- [x] **5. WhatsApp:** webhook con firma de Meta, deduplicación por `wamid` y
+- [x] **WhatsApp:** webhook con firma de Meta, deduplicación por `wamid` y
       contexto por número; reserva y cancelación con las mismas herramientas.
-- [x] **6. Pulido:** gestión de barberos, horarios, bloqueos y
-      granularidad por el Dueño, estados de cita, métricas reales, emails con
-      Resend, recordatorios idempotentes (email y plantilla de WhatsApp con
-      APScheduler), `Dockerfile` + compose con app, CI, guía de despliegue y
-      seed ampliado.
-- [x] **10. Diseño Norte Atelier:** rediseño visual completo con imágenes
-      locales gratuitas, botonera web/chat/WhatsApp, panel de ayuda contextual
-      y descripción editable en los servicios.
-
-Las antiguas fases 6 (voz en navegador) y 7 (teléfono) se retiraron en la
-versión 0.9.0 para que la demo sea 100 % gratuita; los canales `voice` y
-`phone` ya no existen y las citas antiguas de esos canales se conservan como
-`web` tras la migración `0003`.
+- [x] **Pulido y automatización:** estados de cita, métricas reales, emails con
+      Resend, recordatorios idempotentes con APScheduler (email y plantilla de
+      WhatsApp), `Dockerfile` + compose con app, CI y guía de despliegue.
+- [x] **Demo gratuita:** Ollama local, WhatsApp Cloud API en entorno de prueba
+      de Meta con Cloudflare Quick Tunnel y Resend en plan gratuito; guía en
+      [`docs/FREE_DEMO.md`](docs/FREE_DEMO.md).
+- [x] **Diseño Norte Atelier:** rediseño visual completo con imágenes locales
+      gratuitas, botonera web/chat/WhatsApp, panel de ayuda contextual y
+      descripción editable en los servicios.
 
 ## Reglas clave
 
