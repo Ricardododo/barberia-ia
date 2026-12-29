@@ -359,7 +359,7 @@ docker-compose.yml   # PostgreSQL 18 + app
       es el proveedor activo; Anthropic queda como opción futura.
 - [x] **5. WhatsApp:** webhook con firma de Meta, deduplicación por `wamid` y
       contexto por número; reserva y cancelación con las mismas herramientas.
-- [x] **6. Pulido (antigua fase 8):** gestión de barberos, horarios, bloqueos y
+- [x] **6. Pulido:** gestión de barberos, horarios, bloqueos y
       granularidad por el Dueño, estados de cita, métricas reales, emails con
       Resend, recordatorios idempotentes (email y plantilla de WhatsApp con
       APScheduler), `Dockerfile` + compose con app, CI, guía de despliegue y
