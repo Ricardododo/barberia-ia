@@ -1,70 +1,83 @@
 {% extends "base.html" %}
 {% block title %}Cita confirmada · Barbería Norte{% endblock %}
+{% block main_class %}site-main page-shell{% endblock %}
 {% block content %}
-<div
-  class="rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm font-medium text-green-700"
->
-  {% if appointment.status == "cancelled" %}
-  La cita está cancelada.
-  {% else %}
-  ¡Cita reservada! Guarda tu código.
-  {% endif %}
-</div>
+<div class="container booking-layout">
+  <div class="booking-main">
+    {% if appointment.status == "cancelled" %}
+    <div role="status" class="alert alert-neutral">La cita está cancelada.</div>
+    {% else %}
+    <div role="status" class="alert alert-success">
+      <strong>¡Cita reservada!</strong> Guarda tu código.
+    </div>
+    {% endif %}
 
-<h1 class="mt-6 text-2xl font-bold text-slate-900">Tu cita</h1>
+    <p class="eyebrow mt-md">Tu cita</p>
+    <h1 class="page-title">Tu cita</h1>
+    <p class="page-lead">
+      {{ appointment.service.name }} con {{ appointment.staff.name }}.
+      Aparece en la agenda de la barbería al instante.
+    </p>
 
-<dl class="mt-4 divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
-  <div class="flex justify-between px-4 py-3">
-    <dt class="text-sm text-slate-500">Código</dt>
-    <dd class="font-mono font-semibold text-slate-900">
-      {{ appointment.booking_code }}
-    </dd>
-  </div>
-  <div class="flex justify-between px-4 py-3">
-    <dt class="text-sm text-slate-500">Estado</dt>
-    <dd class="font-medium text-slate-900">
-      {% if appointment.status == "booked" %}Reservada
-      {% elif appointment.status == "cancelled" %}Cancelada
-      {% else %}{{ appointment.status }}{% endif %}
-    </dd>
-  </div>
-  <div class="flex justify-between px-4 py-3">
-    <dt class="text-sm text-slate-500">Servicio</dt>
-    <dd class="font-medium text-slate-900">
-      {{ appointment.service.name }} ·
-      {{ appointment.service.duration_minutes }} min
-    </dd>
-  </div>
-  <div class="flex justify-between px-4 py-3">
-    <dt class="text-sm text-slate-500">Barbero</dt>
-    <dd class="font-medium text-slate-900">{{ appointment.staff.name }}</dd>
-  </div>
-  <div class="flex justify-between px-4 py-3">
-    <dt class="text-sm text-slate-500">Fecha y hora</dt>
-    <dd class="font-medium text-slate-900">
-      {{ to_local(appointment.starts_at).strftime("%A %d/%m/%Y %H:%M") }}
-    </dd>
-  </div>
-  <div class="flex justify-between px-4 py-3">
-    <dt class="text-sm text-slate-500">Cliente</dt>
-    <dd class="font-medium text-slate-900">
-      {{ appointment.customer.name }} · {{ appointment.customer.phone }}
-    </dd>
-  </div>
-</dl>
+    <section class="card appointment-card" aria-label="Resumen de la cita">
+      <div class="appointment-head">
+        <div>
+          <p class="appointment-label">Código de reserva</p>
+          <p class="appointment-code">{{ appointment.booking_code }}</p>
+        </div>
+        <span class="badge {% if appointment.status == 'booked' %}badge-success{% elif appointment.status == 'cancelled' %}badge-muted{% else %}badge-neutral{% endif %}">
+          {% if appointment.status == "booked" %}Reservada
+          {% elif appointment.status == "cancelled" %}Cancelada
+          {% else %}{{ appointment.status }}{% endif %}
+        </span>
+      </div>
+      <dl class="detail-list">
+        <div class="detail-row">
+          <dt>Código</dt>
+          <dd class="mono font-semibold">{{ appointment.booking_code }}</dd>
+        </div>
+        <div class="detail-row">
+          <dt>Estado</dt>
+          <dd>
+            {% if appointment.status == "booked" %}Reservada
+            {% elif appointment.status == "cancelled" %}Cancelada
+            {% else %}{{ appointment.status }}{% endif %}
+          </dd>
+        </div>
+        <div class="detail-row">
+          <dt>Servicio</dt>
+          <dd>
+            {{ appointment.service.name }} ·
+            {{ appointment.service.duration_minutes }} min
+          </dd>
+        </div>
+        <div class="detail-row">
+          <dt>Barbero</dt>
+          <dd>{{ appointment.staff.name }}</dd>
+        </div>
+        <div class="detail-row">
+          <dt>Fecha y hora</dt>
+          <dd>{{ to_local(appointment.starts_at).strftime("%A %d/%m/%Y %H:%M") }}</dd>
+        </div>
+        <div class="detail-row">
+          <dt>Cliente</dt>
+          <dd>{{ appointment.customer.name }} · {{ appointment.customer.phone }}</dd>
+        </div>
+      </dl>
+    </section>
 
-<div class="mt-6 flex flex-wrap gap-3">
-  <a
-    href="/cita?code={{ appointment.booking_code }}"
-    class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
-  >
-    Ver, cambiar o cancelar
-  </a>
-  <a
-    href="/"
-    class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
-  >
-    Volver al inicio
-  </a>
+    <div class="btn-row mt-md">
+      <a href="/cita?code={{ appointment.booking_code }}" class="btn btn-primary">
+        Ver, cambiar o cancelar
+      </a>
+      <a href="/" class="btn btn-secondary">Volver al inicio</a>
+    </div>
+  </div>
+
+  {% set help_eyebrow = '¿Algún cambio?' %}
+  {% set help_title = 'Gestiona tu cita sin llamadas' %}
+  {% set help_text = 'Puedes cambiar de hora o cancelar tu cita desde esta misma web, hablando con la IA o por WhatsApp. Siempre te pediremos el código y el teléfono.' %}
+  {% set help_wa_message = 'Hola, quiero gestionar mi cita ' ~ appointment.booking_code ~ ' en Barbería Norte.' %}
+  {% include "partials/help_panel.html" %}
 </div>
 {% endblock %}

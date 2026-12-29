@@ -1,48 +1,47 @@
 {% extends "base.html" %}
 {% block title %}Entrar · Barbería Norte{% endblock %}
+{% block main_class %}site-main page-shell{% endblock %}
 {% block content %}
-<h1 class="mb-1 text-2xl font-bold text-slate-900">Panel del Dueño</h1>
-<p class="mb-6 text-sm text-slate-600">
-  Acceso reservado. Sesión de 8 horas.
-</p>
+<div class="container auth-wrap">
+  <div class="card auth-card">
+    <p class="eyebrow">Panel del Dueño</p>
+    <h1 class="page-title">Entrar al panel</h1>
+    <p class="page-lead">Acceso reservado. Sesión de 8 horas.</p>
 
-{% if error %}
-<div
-  role="alert"
-  class="mb-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
->
-  {{ error }}
+    {% if error %}
+    <div role="alert" class="alert alert-error">{{ error }}</div>
+    {% endif %}
+
+    <form action="/admin/login" method="post" class="booking-form">
+      <input type="hidden" name="next" value="{{ next }}" />
+      <label class="field">
+        <span class="field-label">Usuario</span>
+        <input
+          type="text"
+          name="username"
+          required
+          autocomplete="username"
+          value="{{ username | default('') }}"
+          class="input"
+        />
+      </label>
+      <label class="field">
+        <span class="field-label">Contraseña</span>
+        <input
+          type="password"
+          name="password"
+          required
+          autocomplete="current-password"
+          class="input"
+        />
+      </label>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary btn-lg btn-block">Entrar</button>
+      </div>
+    </form>
+    <p class="auth-back">
+      <a href="/" class="text-link">← Volver a la web</a>
+    </p>
+  </div>
 </div>
-{% endif %}
-
-<form action="/admin/login" method="post" class="max-w-sm space-y-4">
-  <input type="hidden" name="next" value="{{ next }}" />
-  <label class="block text-sm font-medium text-slate-700">
-    Usuario
-    <input
-      type="text"
-      name="username"
-      required
-      autocomplete="username"
-      value="{{ username | default('') }}"
-      class="mt-1 w-full rounded-lg border border-slate-300"
-    />
-  </label>
-  <label class="block text-sm font-medium text-slate-700">
-    Contraseña
-    <input
-      type="password"
-      name="password"
-      required
-      autocomplete="current-password"
-      class="mt-1 w-full rounded-lg border border-slate-300"
-    />
-  </label>
-  <button
-    type="submit"
-    class="w-full rounded-lg bg-blue-600 px-4 py-3 font-medium text-white hover:bg-blue-700"
-  >
-    Entrar
-  </button>
-</form>
 {% endblock %}

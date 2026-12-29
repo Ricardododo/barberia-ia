@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
 from app.booking.models import Appointment
+from app.core.config import get_settings
 from app.core.db import get_session
 from app.core.time import to_utc
 from app.main import app
@@ -82,12 +83,43 @@ def _appointments(session) -> list[Appointment]:
 # --- Páginas ---------------------------------------------------------------
 
 
-def test_home_lists_services(client, shop):
+def test_home_lists_services(client, shop, session):
     cut, _ = shop
+    cut.description = "Corte a tijera con acabado natural."
+    session.commit()
     response = client.get("/")
     assert response.status_code == 200
     assert "Corte de pelo" in response.text
     assert f"/reservar?service_id={cut.id}" in response.text
+    assert "Corte a tijera con acabado natural." in response.text
+    assert "Mateo Ruiz" in response.text
+    assert "Reservar cita" in response.text
+    assert "Hablar con la IA" in response.text
+
+
+def test_home_shows_public_whatsapp_buttons_when_configured(client, shop, monkeypatch):
+    monkeypatch.setattr(get_settings(), "whatsapp_public_phone", "34600111222")
+
+    page = client.get("/")
+    assert "https://wa.me/34600111222?text=" in page.text
+    assert "WhatsApp" in page.text
+
+    reservar = client.get(f"/reservar?service_id={shop[0].id}")
+    assert "Escribir por WhatsApp" in reservar.text
+    assert "Hablar con la IA" in reservar.text
+
+    chat = client.get("/chat")
+    assert "Escribir por WhatsApp" in chat.text
+
+
+def test_whatsapp_buttons_are_hidden_without_public_phone(client, shop, monkeypatch):
+    monkeypatch.setattr(get_settings(), "whatsapp_public_phone", "")
+
+    assert "wa.me" not in client.get("/").text
+    assert (
+        "Escribir por WhatsApp"
+        not in client.get(f"/reservar?service_id={shop[0].id}").text
+    )
 
 
 def test_reservar_form_shows_staff_and_slot_area(client, shop):

@@ -1,12 +1,16 @@
 {% extends "base.html" %}
 {% block title %}Error · Barbería Norte{% endblock %}
+{% block main_class %}site-main page-shell{% endblock %}
 {% block content %}
-<h1 class="mb-3 text-2xl font-bold text-slate-900">Algo ha ido mal</h1>
-<p class="mb-6 text-slate-600">{{ message }}</p>
-<a
-  href="/"
-  class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
->
-  Volver al inicio
-</a>
+<div class="container error-wrap">
+  <div class="card error-card">
+    <p class="eyebrow">Ups</p>
+    <h1 class="page-title">Algo ha ido mal</h1>
+    <p class="page-lead">{{ message }}</p>
+    <div class="btn-row">
+      <a href="/" class="btn btn-primary">Volver al inicio</a>
+      <a href="/cita" class="btn btn-secondary">Gestionar mi cita</a>
+    </div>
+  </div>
+</div>
 {% endblock %}

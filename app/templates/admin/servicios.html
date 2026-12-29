@@ -1,154 +1,160 @@
 {% extends "base.html" %}
 {% block title %}Servicios · Panel admin{% endblock %}
+{% block body_class %}admin-body{% endblock %}
+{% block main_class %}site-main admin-main{% endblock %}
 {% block content %}
-<div class="mb-6 flex flex-wrap items-center justify-between gap-3">
-  <h1 class="text-2xl font-bold text-slate-900">Servicios</h1>
-  {% set active = 'servicios' %} {% include "admin/_nav.html" %}
-</div>
+<div class="container admin-shell">
+  <header class="admin-header">
+    <div>
+      <p class="eyebrow">Panel del Dueño</p>
+      <h1 class="page-title">Servicios</h1>
+    </div>
+    {% set active = 'servicios' %} {% include "admin/_nav.html" %}
+  </header>
 
-{% if message %}
-<div
-  role="status"
-  class="mb-6 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700"
->
-  {{ message }}
-</div>
-{% endif %}
+  {% if message %}
+  <div role="status" class="alert alert-success">{{ message }}</div>
+  {% endif %}
 
-{% if error %}
-<div
-  role="alert"
-  class="mb-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
->
-  {{ error }}
-</div>
-{% endif %}
+  {% if error %}
+  <div role="alert" class="alert alert-error">{{ error }}</div>
+  {% endif %}
 
-<h2 class="mb-2 text-lg font-semibold text-slate-900">Nuevo servicio</h2>
-<form
-  action="/admin/servicios"
-  method="post"
-  class="mb-8 grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-[2fr_1fr_1fr_auto]"
->
-  <label class="block text-sm font-medium text-slate-700">
-    Nombre
-    <input
-      type="text"
-      name="name"
-      required
-      maxlength="80"
-      placeholder="Macho rapado"
-      class="mt-1 w-full rounded-lg border border-slate-300"
-    />
-  </label>
-  <label class="block text-sm font-medium text-slate-700">
-    Duración (min)
-    <input
-      type="number"
-      name="duration"
-      required
-      min="1"
-      max="600"
-      value="30"
-      class="mt-1 w-full rounded-lg border border-slate-300"
-    />
-  </label>
-  <label class="block text-sm font-medium text-slate-700">
-    Precio (€)
-    <input
-      type="number"
-      name="price"
-      required
-      min="0"
-      step="0.5"
-      value="15"
-      class="mt-1 w-full rounded-lg border border-slate-300"
-    />
-  </label>
-  <button
-    type="submit"
-    class="self-end rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-700"
+  <h2 class="section-subtitle">Nuevo servicio</h2>
+  <form
+    action="/admin/servicios"
+    method="post"
+    class="card admin-form catalog-form"
   >
-    Crear
-  </button>
-</form>
+    <label class="field catalog-name">
+      <span class="field-label">Nombre</span>
+      <input
+        type="text"
+        name="name"
+        required
+        maxlength="80"
+        placeholder="Macho rapado"
+        class="input"
+      />
+    </label>
+    <label class="field catalog-description">
+      <span class="field-label">Descripción (opcional)</span>
+      <input
+        type="text"
+        name="description"
+        maxlength="240"
+        placeholder="Qué incluye el servicio, en una frase"
+        class="input"
+      />
+    </label>
+    <label class="field">
+      <span class="field-label">Duración (min)</span>
+      <input
+        type="number"
+        name="duration"
+        required
+        min="1"
+        max="600"
+        value="30"
+        class="input"
+      />
+    </label>
+    <label class="field">
+      <span class="field-label">Precio (€)</span>
+      <input
+        type="number"
+        name="price"
+        required
+        min="0"
+        step="0.5"
+        value="15"
+        class="input"
+      />
+    </label>
+    <button type="submit" class="btn btn-primary catalog-submit">Crear</button>
+  </form>
 
-<h2 class="mb-2 text-lg font-semibold text-slate-900">Existentes</h2>
-<div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-  <table class="w-full text-sm">
-    <thead>
-      <tr class="border-b border-slate-200 bg-slate-50 text-left">
-        <th class="px-3 py-2 font-semibold text-slate-600">Nombre</th>
-        <th class="px-3 py-2 font-semibold text-slate-600">Duración</th>
-        <th class="px-3 py-2 font-semibold text-slate-600">Precio</th>
-        <th class="px-3 py-2 font-semibold text-slate-600">Acciones</th>
-        <th class="px-3 py-2"></th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for item in services %}
-      <tr class="border-b border-slate-100 align-middle">
-        <td colspan="5" class="p-0">
-          <form
-            action="/admin/servicios/{{ item.id }}"
-            method="post"
-            class="grid grid-cols-[2fr_1fr_1fr_auto_auto] items-end gap-3 p-3"
-          >
-            <input
-              type="text"
-              name="name"
-              value="{{ item.name }}"
-              required
-              maxlength="80"
-              class="rounded-lg border border-slate-300"
-            />
-            <input
-              type="number"
-              name="duration"
-              value="{{ item.duration_minutes }}"
-              min="1"
-              max="600"
-              required
-              aria-label="Duración"
-              class="rounded-lg border border-slate-300"
-            />
-            <input
-              type="number"
-              name="price"
-              value="{{ '%.2f'|format(item.price_cents / 100) }}"
-              min="0"
-              step="0.5"
-              required
-              aria-label="Precio"
-              class="rounded-lg border border-slate-300"
-            />
-            <button
-              type="submit"
-              class="rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white hover:bg-blue-700"
+  <h2 class="section-subtitle mt-lg">Existentes</h2>
+  <div class="table-wrap card">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Nombre</th>
+          <th>Descripción</th>
+          <th>Duración</th>
+          <th>Precio</th>
+          <th>Acciones</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in services %}
+        <tr>
+          <td colspan="6" class="cell-form">
+            <form
+              action="/admin/servicios/{{ item.id }}"
+              method="post"
+              class="service-edit-row"
             >
-              Guardar
-            </button>
-            <button
-              type="submit"
-              formaction="/admin/servicios/{{ item.id }}/toggle"
-              class="rounded-lg border px-3 py-2 text-xs font-medium {% if item.is_active %}border-amber-300 text-amber-700 hover:bg-amber-50{% else %}border-green-300 text-green-700 hover:bg-green-50{% endif %}"
-            >
-              {% if item.is_active %}Desactivar{% else %}Activar{% endif %}
-            </button>
-          </form>
-        </td>
-      </tr>
-      {% else %}
-      <tr>
-        <td colspan="5" class="px-3 py-4 text-slate-500">
-          No hay servicios todavía.
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+              <input
+                type="text"
+                name="name"
+                value="{{ item.name }}"
+                required
+                maxlength="80"
+                aria-label="Nombre"
+                class="input"
+              />
+              <input
+                type="text"
+                name="description"
+                value="{{ item.description or '' }}"
+                maxlength="240"
+                placeholder="Descripción breve"
+                aria-label="Descripción"
+                class="input"
+              />
+              <input
+                type="number"
+                name="duration"
+                value="{{ item.duration_minutes }}"
+                min="1"
+                max="600"
+                required
+                aria-label="Duración"
+                class="input"
+              />
+              <input
+                type="number"
+                name="price"
+                value="{{ '%.2f'|format(item.price_cents / 100) }}"
+                min="0"
+                step="0.5"
+                required
+                aria-label="Precio"
+                class="input"
+              />
+              <button type="submit" class="btn btn-primary btn-sm">Guardar</button>
+              <button
+                type="submit"
+                formaction="/admin/servicios/{{ item.id }}/toggle"
+                class="btn btn-sm {% if item.is_active %}btn-warning{% else %}btn-success{% endif %}"
+              >
+                {% if item.is_active %}Desactivar{% else %}Activar{% endif %}
+              </button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="6" class="muted">No hay servicios todavía.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="form-hint mt-sm">
+    Los servicios desactivados no aparecen en la web pública ni se pueden reservar.
+  </p>
 </div>
-<p class="mt-3 text-xs text-slate-500">
-  Los servicios desactivados no aparecen en la web pública ni se pueden reservar.
-</p>
 {% endblock %}
