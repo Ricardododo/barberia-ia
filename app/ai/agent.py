@@ -1,17 +1,28 @@
-"""Bucle de conversación con tool use (SDK de Anthropic).
+"""Bucle de conversación con herramientas (Ollama activo; Anthropic opcional).
 
-El modelo solo decide qué herramienta pedir; los datos y las escrituras
-las ejecutan las herramientas de `app/ai/tools.py` contra `booking/service`.
-La clave de la API va en `.env`; sin clave, el chat se muestra no disponible.
+El modelo solo decide qué herramienta pedir; los datos y las escrituras las
+ejecutan las herramientas de `app/ai/tools.py` contra `booking/service`.
+Ollama es el proveedor activo por defecto; Anthropic queda como opción futura
+con `LLM_PROVIDER=anthropic` y su clave en `.env`.
+
+Formato interno de mensajes (independiente del proveedor):
+- `user`: `{"role": "user", "content": "<texto>"}`
+- `assistant`: `{"role": "assistant", "content": "<texto>", "tool_calls": [...]}`
+  donde cada llamada es `{"id", "name", "arguments"}`.
+- `tool`: `{"role": "tool", "tool_call_id", "name", "content", "is_error"}`.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from collections import deque
 from dataclasses import dataclass, field
+from typing import Protocol
+from uuid import uuid4
 
+import httpx
 from sqlalchemy.orm import Session
 
 from app.ai import prompts, tools
@@ -28,8 +39,37 @@ class ChatError(Exception):
 
 
 @dataclass
+class ToolCall:
+    """Una herramienta pedida por el modelo."""
+
+    id: str
+    name: str
+    arguments: dict = field(default_factory=dict)
+
+
+@dataclass
+class ModelReply:
+    """Respuesta normalizada del modelo: texto y/o llamadas a herramientas."""
+
+    text: str = ""
+    tool_calls: list[ToolCall] = field(default_factory=list)
+
+
+class LLMProvider(Protocol):
+    """Interfaz mínima común para Ollama y Anthropic."""
+
+    def complete(
+        self,
+        *,
+        messages: list[dict],
+        system: str,
+        tools_spec: list[dict],
+    ) -> ModelReply: ...
+
+
+@dataclass
 class Conversation:
-    """Historial de una conversación: formato API + transcripción visible."""
+    """Historial de una conversación: formato interno + transcripción visible."""
 
     messages: list[dict] = field(default_factory=list)
     transcript: list[dict] = field(default_factory=list)
@@ -98,22 +138,250 @@ class RateLimiter:
         self._hits.clear()
 
 
+# --- Proveedores ------------------------------------------------------------
+
+
+class OllamaProvider:
+    """Cliente de Ollama (`POST /api/chat`) con tool calling y `stream=false`."""
+
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        model: str,
+        timeout: float = 60.0,
+        num_ctx: int = 8192,
+        http_client: httpx.Client | None = None,
+    ) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.model = model
+        self.timeout = timeout
+        self.num_ctx = num_ctx
+        self._http = http_client
+
+    def complete(
+        self,
+        *,
+        messages: list[dict],
+        system: str,
+        tools_spec: list[dict],
+    ) -> ModelReply:
+        payload = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": system},
+                *_to_ollama_messages(messages),
+            ],
+            "tools": _ollama_tools(tools_spec),
+            "stream": False,
+            "options": {"num_ctx": self.num_ctx},
+        }
+        url = f"{self.base_url}/api/chat"
+        if self._http is not None:
+            response = self._http.post(url, json=payload)
+        else:
+            response = httpx.post(url, json=payload, timeout=self.timeout)
+        response.raise_for_status()
+        data = response.json()
+        if not isinstance(data, dict):
+            raise ValueError("Ollama devolvió una respuesta no válida")
+        message = data.get("message") or {}
+        text = str(message.get("content") or "").strip()
+        return ModelReply(
+            text=text,
+            tool_calls=_parse_ollama_tool_calls(message.get("tool_calls") or []),
+        )
+
+
+class AnthropicProvider:
+    """Proveedor futuro (`LLM_PROVIDER=anthropic`) usando el SDK de Anthropic."""
+
+    def __init__(
+        self,
+        client,
+        *,
+        model: str,
+        max_tokens: int = 1024,
+    ) -> None:
+        self._client = client
+        self.model = model
+        self.max_tokens = max_tokens
+
+    def complete(
+        self,
+        *,
+        messages: list[dict],
+        system: str,
+        tools_spec: list[dict],
+    ) -> ModelReply:
+        response = self._client.messages.create(
+            model=self.model,
+            max_tokens=self.max_tokens,
+            system=system,
+            tools=tools_spec,
+            tool_choice={"type": "auto", "disable_parallel_tool_use": True},
+            messages=_to_anthropic_messages(messages),
+        )
+        texts: list[str] = []
+        tool_calls: list[ToolCall] = []
+        for block in getattr(response, "content", []) or []:
+            kind = getattr(block, "type", None)
+            if kind == "text":
+                text = getattr(block, "text", None)
+                if text:
+                    texts.append(text)
+            elif kind == "tool_use":
+                arguments = getattr(block, "input", None) or {}
+                tool_calls.append(
+                    ToolCall(
+                        id=str(getattr(block, "id", "")),
+                        name=str(getattr(block, "name", "")),
+                        arguments=(
+                            dict(arguments) if isinstance(arguments, dict) else {}
+                        ),
+                    )
+                )
+        return ModelReply(text="\n".join(texts).strip(), tool_calls=tool_calls)
+
+
+def _ollama_tools(tools_spec: list[dict]) -> list[dict]:
+    """Convierte las herramientas internas al formato `function` de Ollama."""
+    return [
+        {
+            "type": "function",
+            "function": {
+                "name": tool["name"],
+                "description": tool["description"],
+                "parameters": tool["input_schema"],
+            },
+        }
+        for tool in tools_spec
+    ]
+
+
+def _to_ollama_messages(messages: list[dict]) -> list[dict]:
+    converted: list[dict] = []
+    for message in messages:
+        role = message.get("role")
+        if role == "user":
+            converted.append({"role": "user", "content": message.get("content", "")})
+        elif role == "assistant":
+            item: dict = {
+                "role": "assistant",
+                "content": message.get("content") or "",
+            }
+            calls = message.get("tool_calls") or []
+            if calls:
+                item["tool_calls"] = [
+                    {
+                        "type": "function",
+                        "function": {
+                            "index": index,
+                            "name": call["name"],
+                            "arguments": call.get("arguments") or {},
+                        },
+                    }
+                    for index, call in enumerate(calls)
+                ]
+            converted.append(item)
+        elif role == "tool":
+            converted.append(
+                {
+                    "role": "tool",
+                    "tool_name": message.get("name", ""),
+                    "content": message.get("content", ""),
+                }
+            )
+    return converted
+
+
+def _parse_ollama_tool_calls(raw_calls) -> list[ToolCall]:
+    if not isinstance(raw_calls, list):
+        return []
+    calls: list[ToolCall] = []
+    for item in raw_calls:
+        if not isinstance(item, dict):
+            continue
+        function = item.get("function") or {}
+        name = str(function.get("name") or "")
+        raw_arguments = function.get("arguments")
+        if isinstance(raw_arguments, str):
+            try:
+                arguments = json.loads(raw_arguments)
+            except json.JSONDecodeError:
+                arguments = {}
+        elif isinstance(raw_arguments, dict):
+            arguments = raw_arguments
+        else:
+            arguments = {}
+        if not isinstance(arguments, dict):
+            arguments = {}
+        calls.append(
+            ToolCall(
+                id=str(item.get("id") or f"call_{uuid4().hex[:12]}"),
+                name=name,
+                arguments=arguments,
+            )
+        )
+    return calls
+
+
+def _to_anthropic_messages(messages: list[dict]) -> list[dict]:
+    """Convierte el formato interno a bloques `tool_use`/`tool_result`."""
+    converted: list[dict] = []
+    for message in messages:
+        role = message.get("role")
+        if role == "user":
+            converted.append({"role": "user", "content": message.get("content", "")})
+        elif role == "assistant":
+            blocks: list[dict] = []
+            text = message.get("content")
+            if text:
+                blocks.append({"type": "text", "text": text})
+            for call in message.get("tool_calls") or []:
+                blocks.append(
+                    {
+                        "type": "tool_use",
+                        "id": call["id"],
+                        "name": call["name"],
+                        "input": call.get("arguments") or {},
+                    }
+                )
+            if blocks:
+                converted.append({"role": "assistant", "content": blocks})
+        elif role == "tool":
+            result = {
+                "type": "tool_result",
+                "tool_use_id": message.get("tool_call_id", ""),
+                "content": message.get("content", ""),
+                "is_error": bool(message.get("is_error")),
+            }
+            if (
+                converted
+                and converted[-1]["role"] == "user"
+                and isinstance(converted[-1]["content"], list)
+            ):
+                converted[-1]["content"].append(result)
+            else:
+                converted.append({"role": "user", "content": [result]})
+    return converted
+
+
+# --- Agente -----------------------------------------------------------------
+
+
 class ChatAgent:
     """Una vuelta completa: mensaje del cliente → tools → texto final."""
 
     def __init__(
         self,
-        client,
+        provider: LLMProvider,
         store: ConversationStore,
         *,
-        model: str,
-        max_tokens: int = 1024,
         channel: str = "chat",
     ) -> None:
-        self._client = client
+        self._provider = provider
         self.store = store
-        self.model = model
-        self.max_tokens = max_tokens
         self.channel = channel
 
     def reply(self, *, chat_id: str, user_text: str, session: Session) -> str:
@@ -141,54 +409,58 @@ class ChatAgent:
     ) -> str:
         for _ in range(MAX_TOOL_ROUNDS):
             try:
-                response = self._client.messages.create(
-                    model=self.model,
-                    max_tokens=self.max_tokens,
-                    system=prompts.SYSTEM_PROMPT,
-                    tools=tools.TOOLS,
-                    tool_choice={"type": "auto", "disable_parallel_tool_use": True},
+                reply = self._provider.complete(
                     messages=conversation.messages,
+                    system=prompts.SYSTEM_PROMPT,
+                    tools_spec=tools.TOOLS,
                 )
+            except ChatError:
+                raise
             except Exception as exc:  # noqa: BLE001 - el chat no debe caerse
-                logger.exception("Fallo llamando al modelo de Anthropic")
+                logger.exception("Fallo llamando al modelo de IA")
                 raise ChatError(
                     "No he podido contactar con el asistente de IA. "
                     "Inténtalo de nuevo en unos segundos."
                 ) from exc
 
-            conversation.messages.append(
-                {"role": "assistant", "content": response.content}
-            )
-            if getattr(response, "stop_reason", None) != "tool_use":
-                return _text_of(response.content) or (
+            if not reply.tool_calls:
+                final = reply.text.strip() or (
                     "Lo siento, no he podido preparar una respuesta."
                 )
+                conversation.messages.append({"role": "assistant", "content": final})
+                return final
 
-            results = []
-            for block in response.content:
-                if getattr(block, "type", None) != "tool_use":
-                    continue
+            conversation.messages.append(
+                {
+                    "role": "assistant",
+                    "content": reply.text,
+                    "tool_calls": [
+                        {
+                            "id": call.id,
+                            "name": call.name,
+                            "arguments": call.arguments,
+                        }
+                        for call in reply.tool_calls
+                    ],
+                }
+            )
+            for call in reply.tool_calls:
                 content, is_error = tools.dispatch(
-                    block.name,
-                    block.input or {},
+                    call.name,
+                    call.arguments or {},
                     session=session,
                     last_user_text=user_text,
                     channel=self.channel,
                 )
-                results.append(
+                conversation.messages.append(
                     {
-                        "type": "tool_result",
-                        "tool_use_id": block.id,
+                        "role": "tool",
+                        "tool_call_id": call.id,
+                        "name": call.name,
                         "content": content,
                         "is_error": is_error,
                     }
                 )
-            if not results:
-                return _text_of(response.content) or (
-                    "Lo siento, no he podido preparar una respuesta."
-                )
-            # Los tool_result van primero en un mensaje de usuario.
-            conversation.messages.append({"role": "user", "content": results})
 
         return (
             "Me he quedado dando vueltas con este tema. ¿Puedes repetirme "
@@ -196,22 +468,12 @@ class ChatAgent:
         )
 
 
-def _text_of(content) -> str:
-    """Junta los bloques de texto de una respuesta."""
-    parts = [
-        block.text
-        for block in content
-        if getattr(block, "type", None) == "text" and getattr(block, "text", None)
-    ]
-    return "\n".join(parts).strip()
-
-
 def _trim_messages(messages: list[dict], max_messages: int) -> None:
-    """Recorta por delante sin romper parejas tool_use / tool_result.
+    """Recorta por delante sin romper parejas assistant-tool_calls / tool.
 
-    Solo se corta antes de un mensaje de usuario de texto plano: un
-    `tool_result` siempre va pegado a su `tool_use`, así que cortar en un
-    usuario de texto no deja huérfano ningún bloque.
+    Solo se corta antes de un mensaje de usuario de texto plano: los mensajes
+    `tool` siempre van pegados a su `assistant` con `tool_calls`, así que
+    cortar en un usuario de texto no deja ningún resultado huérfano.
     """
     while len(messages) > max_messages:
         cut = None
@@ -243,35 +505,47 @@ def get_store() -> ConversationStore:
     return _store
 
 
-def build_client():
-    """Cliente de Anthropic o None si no hay clave configurada."""
+def build_provider() -> LLMProvider | None:
+    """Proveedor activo según `LLM_PROVIDER`, o None si falta configuración."""
     settings = get_settings()
-    if not settings.anthropic_api_key:
-        return None
-    import anthropic
+    provider = (settings.llm_provider or "").strip().lower()
+    if provider == "ollama":
+        return OllamaProvider(
+            base_url=settings.ollama_base_url,
+            model=settings.ollama_model,
+            timeout=settings.ollama_timeout,
+            num_ctx=settings.ollama_num_ctx,
+        )
+    if provider == "anthropic":
+        if not settings.anthropic_api_key:
+            return None
+        import anthropic
 
-    return anthropic.Anthropic(
-        api_key=settings.anthropic_api_key,
-        timeout=settings.anthropic_timeout,
-        max_retries=1,
+        client = anthropic.Anthropic(
+            api_key=settings.anthropic_api_key,
+            timeout=settings.anthropic_timeout,
+            max_retries=1,
+        )
+        return AnthropicProvider(
+            client,
+            model=settings.anthropic_model,
+            max_tokens=settings.anthropic_max_tokens,
+        )
+    logger.warning(
+        "LLM_PROVIDER no válido: %r (usa 'ollama' o 'anthropic')",
+        settings.llm_provider,
     )
+    return None
 
 
 def build_agent(*, channel: str = "chat") -> ChatAgent | None:
-    """Agente para un canal (web o WhatsApp), o None si falta la clave."""
-    client = build_client()
-    if client is None:
+    """Agente para un canal (web o WhatsApp), o None si falta configuración."""
+    provider = build_provider()
+    if provider is None:
         return None
-    settings = get_settings()
-    return ChatAgent(
-        client,
-        get_store(),
-        model=settings.anthropic_model,
-        max_tokens=settings.anthropic_max_tokens,
-        channel=channel,
-    )
+    return ChatAgent(provider, get_store(), channel=channel)
 
 
 def get_agent() -> ChatAgent | None:
-    """Dependencia de FastAPI: agente listo, o None si falta la clave."""
+    """Dependencia de FastAPI: agente listo, o None si falta configuración."""
     return build_agent()

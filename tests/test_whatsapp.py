@@ -1,7 +1,7 @@
 """Pruebas del webhook de WhatsApp (fase 5) con firma real y modelos falsos.
 
-No se llama ni a la API de Anthropic ni a la Graph API de Meta: se inyecta un
-`FakeClient` en el agente, un `FakeSender` en el procesador y la firma
+No se llama ni a Ollama ni a la Graph API de Meta: se inyecta un
+`FakeProvider` en el agente, un `FakeSender` en el procesador y la firma
 `X-Hub-Signature-256` se calcula de verdad con un app secret de prueba.
 """
 
@@ -42,7 +42,13 @@ from tests.helpers import (
     ensure_settings,
     set_business_hours,
 )
-from tests.test_chat import FakeClient, text_turn, tool_results, tool_turn, tool_use
+from tests.test_chat import (
+    FakeProvider,
+    text_turn,
+    tool_results,
+    tool_turn,
+    tool_use,
+)
 
 SECRET = "test-app-secret"
 VERIFY_TOKEN = "verify-me"
@@ -155,15 +161,13 @@ def install(engine, whatsapp_settings):
     maker = sessionmaker(bind=engine, expire_on_commit=False)
 
     def _install(*responses, sender=None, agent_none=False, rate_limit=None):
-        fake = FakeClient(responses)
+        fake = FakeProvider(responses)
         agent = (
             None
             if agent_none
             else chat_agent.ChatAgent(
                 fake,
                 chat_agent.ConversationStore(max_messages=40, ttl_seconds=3600),
-                model="claude-test",
-                max_tokens=512,
                 channel="whatsapp",
             )
         )
@@ -701,6 +705,7 @@ def test_whatsapp_client_splits_long_messages_and_raises_on_http_error():
 
 def test_get_processor_without_credentials_is_inert(monkeypatch):
     settings = get_settings()
+    monkeypatch.setattr(settings, "llm_provider", "anthropic")
     monkeypatch.setattr(settings, "anthropic_api_key", "")
     monkeypatch.setattr(settings, "whatsapp_access_token", "")
     monkeypatch.setattr(settings, "whatsapp_phone_number_id", "")
@@ -715,7 +720,8 @@ def test_get_processor_without_credentials_is_inert(monkeypatch):
 
 def test_get_processor_builds_whatsapp_channel_agent_and_sender(monkeypatch):
     settings = get_settings()
-    monkeypatch.setattr(settings, "anthropic_api_key", "sk-ant-test")
+    monkeypatch.setattr(settings, "llm_provider", "ollama")
+    monkeypatch.setattr(settings, "anthropic_api_key", "")
     monkeypatch.setattr(settings, "whatsapp_access_token", "tok-test")
     monkeypatch.setattr(settings, "whatsapp_phone_number_id", "1234567890")
     reset_processor()
@@ -723,6 +729,7 @@ def test_get_processor_builds_whatsapp_channel_agent_and_sender(monkeypatch):
         processor = get_processor()
         assert isinstance(processor.agent, chat_agent.ChatAgent)
         assert processor.agent.channel == "whatsapp"
+        assert isinstance(processor.agent._provider, chat_agent.OllamaProvider)
         assert isinstance(processor.sender, WhatsAppClient)
         assert processor.sender.url == (
             "https://graph.facebook.com/v27.0/1234567890/messages"

@@ -1,6 +1,6 @@
 """Las 6 herramientas del asistente: peticiones de la IA → capa de negocio.
 
-Compartidas por chat, WhatsApp, voz web y teléfono. La IA no inventa datos
+Compartidas por chat web y WhatsApp. La IA no inventa datos
 (regla 3): precios, disponibilidad y citas salen siempre de aquí. Las
 operaciones que modifican datos exigen confirmación previa del cliente
 (regla 4) y las de cambio/cancelación verifican identidad con código +
@@ -29,7 +29,7 @@ CONFIRMATION_REQUIRED = frozenset(
 )
 
 # Canales de entrada que pueden crear citas (coinciden con el CHECK de la BD).
-CHANNELS = frozenset({"chat", "whatsapp", "voice", "phone"})
+CHANNELS = frozenset({"chat", "whatsapp"})
 
 # Confirmación explícita: empieza por un sí, no es una pregunta.
 _AFFIRMATIVE_RE = re.compile(
@@ -167,13 +167,8 @@ def dispatch(
     session: Session,
     last_user_text: str = "",
     channel: str = "chat",
-    caller_phone: str = "",
 ) -> tuple[str, bool]:
-    """Ejecuta una herramienta y devuelve (contenido, es_error).
-
-    `caller_phone` es el número del llamante en llamadas telefónicas (solo
-    como teléfono de contacto de una reserva nueva; nunca prueba de identidad).
-    """
+    """Ejecuta una herramienta y devuelve (contenido, es_error)."""
     if name not in {tool["name"] for tool in TOOLS}:
         return f"Herramienta desconocida: {name}", True
 
@@ -186,10 +181,7 @@ def dispatch(
         if name == "check_availability":
             return _check_availability(session, args), False
         if name == "create_booking":
-            return (
-                _create_booking(session, args, channel, caller_phone=caller_phone),
-                False,
-            )
+            return _create_booking(session, args, channel), False
         if name == "reschedule_booking":
             return _reschedule(session, args), False
         if name == "cancel_booking":
@@ -262,18 +254,12 @@ def _create_booking(
     session: Session,
     args: dict,
     channel: str = "chat",
-    *,
-    caller_phone: str = "",
 ) -> str:
     if channel not in CHANNELS:
         raise ValueError(f"Canal no válido: {channel}")
     day = _parse_day(args["date"])
     starts_at = _local_start(day, str(args["time"]))
     raw_phone = str(args.get("phone") or "").strip()
-    if not raw_phone and channel == "phone":
-        # En una reserva nueva por teléfono vale el número del llamante;
-        # para cambiar o cancelar nunca se usa como prueba de identidad.
-        raw_phone = caller_phone
     phone = normalize_phone(raw_phone)
     if not PHONE_RE.match(phone):
         raise ValueError("Teléfono no válido: usa el formato +34600111222")

@@ -173,7 +173,7 @@ def run(session: Session | None = None) -> None:
                 11,
                 0,
                 "booked",
-                "phone",
+                "chat",
             ),
             (
                 "SEED03",
@@ -206,7 +206,7 @@ def run(session: Session | None = None) -> None:
                 10,
                 0,
                 "completed",
-                "voice",
+                "web",
             ),
             (
                 "SEED06",

@@ -1,4 +1,4 @@
-"""API y web de Barbería Norte (web, admin, chat con IA, WhatsApp y voz)."""
+"""API y web de Barbería Norte (web, admin, chat con IA y WhatsApp)."""
 
 import secrets
 from contextlib import asynccontextmanager
@@ -13,7 +13,6 @@ from app.ai.router import router as ai_router
 from app.automation import scheduler as reminder_scheduler
 from app.booking.router import router as booking_router
 from app.core.config import get_settings
-from app.voice.router import router as voice_router
 from app.whatsapp.router import router as whatsapp_router
 
 settings = get_settings()
@@ -29,7 +28,7 @@ async def lifespan(_app: FastAPI):
         reminder_scheduler.stop_scheduler()
 
 
-app = FastAPI(title="Barbería Norte API", version="0.8.0", lifespan=lifespan)
+app = FastAPI(title="Barbería Norte API", version="0.9.0", lifespan=lifespan)
 
 # Cookie de sesión firmada para el panel admin (8 h por defecto).
 app.add_middleware(
@@ -48,7 +47,6 @@ app.include_router(booking_router)
 app.include_router(admin_router)
 app.include_router(ai_router)
 app.include_router(whatsapp_router)
-app.include_router(voice_router)
 
 
 @app.get("/health")

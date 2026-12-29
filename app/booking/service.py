@@ -1,6 +1,6 @@
 """Lógica de negocio de reservas.
 
-Todas las entradas (formulario, chat, WhatsApp, voz) llaman aquí.
+Todas las entradas (formulario, chat, WhatsApp) llaman aquí.
 """
 
 from dataclasses import dataclass

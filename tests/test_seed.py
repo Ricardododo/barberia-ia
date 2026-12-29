@@ -82,8 +82,6 @@ def test_seed_covers_all_statuses_and_channels(session):
         "web",
         "chat",
         "whatsapp",
-        "voice",
-        "phone",
     }
     assert all(item.reminder_sent_at is None for item in appointments)
 

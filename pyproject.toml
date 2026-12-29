@@ -1,7 +1,7 @@
 [project]
 name = "barberia-ia"
-version = "0.8.0"
-description = "Sistema de reservas automatizado con asistente de IA por chat y voz (Barbería Norte)"
+version = "0.9.0"
+description = "Sistema de reservas automatizado con asistente de IA por chat y WhatsApp (Barbería Norte)"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
@@ -38,7 +38,6 @@ packages = [
     "app.booking",
     "app.catalog",
     "app.core",
-    "app.voice",
     "app.whatsapp",
 ]
 

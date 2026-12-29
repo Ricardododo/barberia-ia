@@ -71,7 +71,7 @@ def test_metrics_counts_revenue_channels_and_upcoming(session):
         service=cut,
         starts_local=datetime(2027, 6, 7, 12, 0),
         status="no_show",
-        channel="phone",
+        channel="chat",
         code="M004",
     )
     add_appointment(
@@ -80,7 +80,7 @@ def test_metrics_counts_revenue_channels_and_upcoming(session):
         service=cut,
         starts_local=datetime(2027, 6, 8, 9, 0),
         status="booked",
-        channel="voice",
+        channel="whatsapp",
         code="M005",
     )
     session.commit()
@@ -96,13 +96,7 @@ def test_metrics_counts_revenue_channels_and_upcoming(session):
         "no_show": 1,
     }
     channels = {row["channel"]: row["count"] for row in metrics["by_channel"]}
-    assert channels == {
-        "web": 1,
-        "chat": 1,
-        "whatsapp": 1,
-        "voice": 1,
-        "phone": 1,
-    }
+    assert channels == {"web": 1, "chat": 2, "whatsapp": 2}
     assert metrics["revenue_completed_cents"] == 1800
     assert metrics["revenue_pending_cents"] == 1200 + 1800
 

@@ -75,7 +75,7 @@ class Appointment(Base):
             name="ck_appointments_status",
         ),
         CheckConstraint(
-            "channel IN ('web', 'chat', 'whatsapp', 'voice', 'phone')",
+            "channel IN ('web', 'chat', 'whatsapp')",
             name="ck_appointments_channel",
         ),
         # Sin dobles reservas por barbero (PostgreSQL btree_gist + tstzrange).
